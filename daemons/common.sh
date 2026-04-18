@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# KDE Suspend - Common utilities
+
+# --- Configuration (override via environment or systemd Environment=) ---
+GRACE_PERIOD="${KDE_SUSPEND_GRACE:-3}"
+POLL_INTERVAL="${KDE_SUSPEND_POLL:-2}"
+SCAN_INTERVAL="${KDE_SUSPEND_SCAN:-30}"
+
+# --- Paths ---
+STATE_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kde-suspend"
+LID_STATE_FILE="$STATE_DIR/lid-stopped-pids"
+FOCUS_STATE_FILE="$STATE_DIR/focus-stopped-pids"
+
+mkdir -p "$STATE_DIR"
+
+# --- Exclude patterns (never suspend these) ---
+EXCLUDE_PATTERNS=(
+    # KDE / Plasma core
+    plasmashell kwin_wayland kwin_x11 kwin_wayland_wrapper
+    kded5 kded6 kglobalaccel kactivitymanagerd
+    polkit-kde-auth xdg-desktop-portal xdg-desktop-portal-kde xdg-desktop-portal-gtk
+    baloo_file baloo_file_ext kwalletd ksmserver krunner
+    kscreen_backend discover_notifier
+    startplasma plasma-browser-int
+    # Session / system
+    systemd dbus-daemon dbus-broker
+    pipewire pipewire-pulse wireplumber pulseaudio
+    at-spi-bus-laun at-spi2-registr
+    ibus-daemon fcitx5 fcitx
+    ssh-agent gpg-agent
+    # Our own daemons
+    lid-suspend focus-suspend
+)
+
+# --- Logging ---
+log() {
+    logger -t "kde-suspend" "$1" 2>/dev/null || true
+    echo "[$(date '+%H:%M:%S')] $1"
+}
+
+# --- Process helpers ---
+
+is_excluded() {
+    local pid=$1
+    local comm
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null) || return 0
+    for pat in "${EXCLUDE_PATTERNS[@]}"; do
+        [[ "$comm" == "$pat"* ]] && return 0
+    done
+    return 1
+}
+
+get_process_tree() {
+    local pid=$1
+    echo "$pid"
+    for child in $(pgrep -P "$pid" 2>/dev/null); do
+        get_process_tree "$child"
+    done
+}
+
+# Returns PIDs currently outputting audio
+get_audio_pids() {
+    pactl list sink-inputs 2>/dev/null | awk '
+        /Sink Input #/ { state = "" }
+        /State:/       { state = $2 }
+        /application\.process\.id/ {
+            gsub(/"/, "", $NF)
+            if (state == "RUNNING") print $NF
+        }
+    '
+}
+
+is_playing_media() {
+    local pid=$1
+    local audio_pids="${2:-$(get_audio_pids)}"
+    [[ -z "$audio_pids" ]] && return 1
+    for p in $(get_process_tree "$pid"); do
+        echo "$audio_pids" | grep -qx "$p" && return 0
+    done
+    return 1
+}
+
+# --- Window helpers (kdotool → xdotool → wmctrl) ---
+
+get_active_window_pid() {
+    if command -v kdotool &>/dev/null; then
+        kdotool getactivewindow getwindowpid 2>/dev/null
+    elif command -v xdotool &>/dev/null; then
+        xdotool getactivewindow getwindowpid 2>/dev/null
+    else
+        return 1
+    fi
+}
+
+get_window_pids() {
+    if command -v kdotool &>/dev/null; then
+        for wid in $(kdotool search "" 2>/dev/null); do
+            kdotool getwindowpid "$wid" 2>/dev/null
+        done | sort -un
+    elif command -v xdotool &>/dev/null; then
+        for wid in $(xdotool search --name "" 2>/dev/null); do
+            xdotool getwindowpid "$wid" 2>/dev/null
+        done | sort -un
+    elif command -v wmctrl &>/dev/null; then
+        wmctrl -l -p 2>/dev/null | awk '$3 != 0 {print $3}' | sort -un
+    else
+        # Fallback: user processes with WAYLAND_DISPLAY or DISPLAY
+        local uid
+        uid=$(id -u)
+        for pid in $(pgrep -u "$uid"); do
+            grep -qzE '^(DISPLAY|WAYLAND_DISPLAY)=' "/proc/$pid/environ" 2>/dev/null && echo "$pid"
+        done | sort -un
+    fi
+}
+
+# --- Suspend / Resume ---
+
+suspend_pid() {
+    local pid=$1 state_file=$2
+    grep -qx "$pid" "$state_file" 2>/dev/null && return 0
+    [[ -d "/proc/$pid" ]] || return 1
+    # Skip if already stopped (T state)
+    local st
+    st=$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null) || return 1
+    [[ "$st" == "T" ]] && return 0
+    kill -STOP "$pid" 2>/dev/null && echo "$pid" >> "$state_file"
+}
+
+resume_pid() {
+    local pid=$1 state_file=$2
+    grep -qx "$pid" "$state_file" 2>/dev/null || return 0
+    kill -CONT "$pid" 2>/dev/null || true
+    sed -i "/^${pid}$/d" "$state_file" 2>/dev/null || true
+}
+
+suspend_tree() {
+    local pid=$1 state_file=$2
+    local name count=0
+    name=$(cat "/proc/$pid/comm" 2>/dev/null || echo "?")
+    for p in $(get_process_tree "$pid"); do
+        suspend_pid "$p" "$state_file" && ((count++)) || true
+    done
+    ((count > 0)) && log "STOP  $name (PID $pid, ${count}p)"
+}
+
+resume_tree() {
+    local pid=$1 state_file=$2
+    local name count=0
+    name=$(cat "/proc/$pid/comm" 2>/dev/null || echo "?")
+    for p in $(get_process_tree "$pid"); do
+        if grep -qx "$p" "$state_file" 2>/dev/null; then
+            resume_pid "$p" "$state_file"
+            ((count++)) || true
+        fi
+    done
+    ((count > 0)) && log "CONT  $name (PID $pid, ${count}p)"
+}
+
+resume_all() {
+    local state_file=$1
+    [[ -f "$state_file" ]] || return 0
+    local count=0
+    while read -r pid; do
+        [[ -n "$pid" ]] && kill -CONT "$pid" 2>/dev/null && ((count++)) || true
+    done < "$state_file"
+    : > "$state_file"
+    ((count > 0)) && log "CONT  all ($count processes from $state_file)"
+}

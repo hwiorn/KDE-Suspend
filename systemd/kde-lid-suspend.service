@@ -1,0 +1,13 @@
+[Unit]
+Description=KDE Suspend - LID close/open daemon
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/lib/kde-suspend/lid-suspend.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
