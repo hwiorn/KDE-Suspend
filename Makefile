@@ -7,6 +7,7 @@ UDEV_DIR     := /etc/udev/rules.d
 
 .PHONY: install uninstall install-hooks uninstall-hooks \
         install-profile uninstall-profile \
+        install-profile-sync uninstall-profile-sync \
         enable disable status check-deps resume-all
 
 # ── User daemons + services (no sudo) ────────────────────────────────
@@ -84,6 +85,30 @@ uninstall-profile:
 	udevadm control --reload
 	@echo ""
 	@echo "  AC profile switcher removed."
+	@echo ""
+
+# ── Profile sync daemon (requires sudo) ──────────────────────────────
+install-profile-sync:
+	@echo "==> Installing profile-sync daemon to $(SYS_LIB_DIR)..."
+	mkdir -p $(SYS_LIB_DIR)
+	install -m 755 daemons/profile-sync.sh $(SYS_LIB_DIR)/
+	@echo "==> Installing system service..."
+	install -m 644 systemd-system/kde-suspend-profile-sync.service /etc/systemd/system/
+	systemctl daemon-reload
+	systemctl enable --now kde-suspend-profile-sync.service
+	@echo ""
+	@echo "  Profile sync installed. Win+B changes now apply EPP + max_perf_pct."
+	@echo "  Tune mappings in /etc/kde-suspend.conf"
+	@echo ""
+
+uninstall-profile-sync:
+	@echo "==> Removing profile-sync daemon..."
+	-systemctl disable --now kde-suspend-profile-sync.service 2>/dev/null
+	rm -f /etc/systemd/system/kde-suspend-profile-sync.service
+	rm -f $(SYS_LIB_DIR)/profile-sync.sh
+	systemctl daemon-reload
+	@echo ""
+	@echo "  Profile sync removed."
 	@echo ""
 
 # ── Helpers ───────────────────────────────────────────────────────────

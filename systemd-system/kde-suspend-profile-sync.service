@@ -1,0 +1,12 @@
+[Unit]
+Description=KDE Suspend - Platform profile EPP/freq sync
+After=sysinit.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/kde-suspend/profile-sync.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
