@@ -12,12 +12,12 @@
 
 [[ -f /etc/kde-suspend.conf ]] && source /etc/kde-suspend.conf
 
-PROFILE_AC="${PROFILE_AC:-balanced}"
+PROFILE_AC="${PROFILE_AC:-low-power}"
 PROFILE_BAT="${PROFILE_BAT:-low-power}"
 EPP_AC="${EPP_AC:-balance_performance}"
 EPP_BAT="${EPP_BAT:-balance_power}"
-MAX_PERF_AC="${MAX_PERF_AC:-100}"
-MAX_PERF_BAT="${MAX_PERF_BAT:-75}"
+MAX_PERF_AC="${MAX_PERF_AC:-75}"
+MAX_PERF_BAT="${MAX_PERF_BAT:-60}"
 
 PLATFORM_PROFILE=/sys/firmware/acpi/platform_profile
 
