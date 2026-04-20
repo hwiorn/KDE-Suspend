@@ -67,14 +67,16 @@ get_process_tree() {
     done
 }
 
-# Returns PIDs currently outputting audio (RUNNING sink-inputs only)
+# Returns PIDs currently outputting audio
+# PipeWire: "Corked: no" / PulseAudio: "State: RUNNING"
 get_audio_pids() {
     pactl list sink-inputs 2>/dev/null | awk '
-        /Sink Input #/             { state = "" }
+        /Sink Input #/             { state = ""; corked = "" }
         /State:/                   { state = $2 }
+        /Corked:/                  { corked = $2 }
         /application\.process\.id/ {
             gsub(/"/, "", $NF)
-            if (state == "RUNNING") print $NF
+            if (state == "RUNNING" || corked == "no") print $NF
         }
     '
 }
@@ -82,13 +84,14 @@ get_audio_pids() {
 # Returns binary basenames of processes currently outputting audio
 get_audio_binaries() {
     pactl list sink-inputs 2>/dev/null | awk '
-        /Sink Input #/                  { state = ""; bin = "" }
+        /Sink Input #/                  { state = ""; corked = ""; bin = "" }
         /State:/                        { state = $2 }
+        /Corked:/                       { corked = $2 }
         /application\.process\.binary/ {
             gsub(/"/, "", $NF)
-            n = split($NF, a, "/"); bin = a[n]   # basename 처리
+            n = split($NF, a, "/"); bin = a[n]
+            if (state == "RUNNING" || corked == "no") print bin
         }
-        state == "RUNNING" && bin != "" { print bin }
     '
 }
 
@@ -157,29 +160,29 @@ has_external_display() {
 has_visible_window() {
     local pid=$1
     if command -v kdotool &>/dev/null; then
-        local found=0
-        local cur_desktop
+        local found=0 cur_desktop wid
         cur_desktop=$(kdotool get_desktop 2>/dev/null)
-        for wid in $(kdotool search --pid "$pid" 2>/dev/null); do
+        # kdotool search --pid 는 PID 필터가 동작하지 않으므로
+        # 전체 창을 순회하며 getwindowpid 로 직접 필터링
+        while IFS= read -r wid; do
+            [[ "$(kdotool getwindowpid "$wid" 2>/dev/null)" == "$pid" ]] || continue
             found=1
             if command -v qdbus &>/dev/null; then
                 local info
                 info=$(qdbus org.kde.KWin /KWin getWindowInfo "$wid" 2>/dev/null)
-                # 최소화 상태면 건너뜀
                 grep -q "^minimized: true$" <<< "$info" && continue
             fi
-            # 현재 데스크탑 체크 (null = 내부/sticky 창 → 보인다고 간주)
             if [[ -n "$cur_desktop" ]]; then
                 local win_desktop
                 win_desktop=$(kdotool get_desktop_for_window "$wid" 2>/dev/null)
                 [[ "$win_desktop" == "null" || "$win_desktop" == "$cur_desktop" ]] && return 0
-                continue  # 다른 데스크탑 → 건너뜀
+                continue
             else
-                return 0  # 데스크탑 정보 없음 → 보인다고 가정
+                return 0
             fi
-        done
-        (( found )) && return 1   # 창 있지만 전부 최소화/다른 데스크탑
-        return 0                   # 창 못 찾음 → 보인다고 가정 (안전)
+        done < <(kdotool search "" 2>/dev/null)
+        (( found )) && return 1
+        return 0
     elif command -v xdotool &>/dev/null; then
         [[ -n "${WAYLAND_DISPLAY:-}" ]] && return 0
         [[ -n "$(xdotool search --pid "$pid" --onlyvisible 2>/dev/null)" ]]
