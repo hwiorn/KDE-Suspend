@@ -1,0 +1,2 @@
+# KDE Suspend - Apply power profile on AC connect/disconnect
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", RUN+="/usr/local/lib/kde-suspend/ac-profile.sh"

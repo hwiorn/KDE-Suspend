@@ -2,8 +2,11 @@ LIB_DIR      := $(HOME)/.local/lib/kde-suspend
 SYSTEMD_DIR  := $(HOME)/.config/systemd/user
 RUNTIME_DIR  := $(or $(XDG_RUNTIME_DIR),/run/user/$(shell id -u))
 SLEEP_HOOK_DIR := /usr/lib/systemd/system-sleep
+SYS_LIB_DIR  := /usr/local/lib/kde-suspend
+UDEV_DIR     := /etc/udev/rules.d
 
 .PHONY: install uninstall install-hooks uninstall-hooks \
+        install-profile uninstall-profile \
         enable disable status check-deps resume-all
 
 # ── User daemons + services (no sudo) ────────────────────────────────
@@ -58,6 +61,29 @@ uninstall-hooks:
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-network.sh
 	@echo ""
 	@echo "  System sleep hooks removed."
+	@echo ""
+
+# ── AC profile auto-switch (requires sudo) ───────────────────────────
+install-profile:
+	@echo "==> Installing AC profile switcher to $(SYS_LIB_DIR)..."
+	mkdir -p $(SYS_LIB_DIR)
+	install -m 755 hooks/ac-profile.sh $(SYS_LIB_DIR)/
+	@echo "==> Installing udev rule to $(UDEV_DIR)..."
+	install -m 644 udev/99-kde-suspend-profile.rules $(UDEV_DIR)/
+	udevadm control --reload
+	udevadm trigger --subsystem-match=power_supply
+	@echo ""
+	@echo "  AC profile switcher installed. AC→balanced  Battery→low-power"
+	@echo "  Override defaults in /etc/kde-suspend.conf"
+	@echo ""
+
+uninstall-profile:
+	@echo "==> Removing AC profile switcher..."
+	rm -f $(UDEV_DIR)/99-kde-suspend-profile.rules
+	rm -f $(SYS_LIB_DIR)/ac-profile.sh
+	udevadm control --reload
+	@echo ""
+	@echo "  AC profile switcher removed."
 	@echo ""
 
 # ── Helpers ───────────────────────────────────────────────────────────
