@@ -105,8 +105,8 @@ check-deps:
 	command -v systemctl   >/dev/null || { echo "MISSING: systemctl (systemd)";              ok=false; }; \
 	command -v udevadm     >/dev/null || { echo "MISSING: udevadm (systemd)";                ok=false; }; \
 	command -v iptsd-systemd >/dev/null || { echo "MISSING: iptsd-systemd (iptsd)";          ok=false; }; \
-	if ! command -v kdotool >/dev/null && ! command -v xdotool >/dev/null; then \
-		echo "MISSING: kdotool or xdotool (window tracking)"; ok=false; \
+	if ! command -v kdotool >/dev/null && ! command -v xdotool >/dev/null && ! command -v wmctrl >/dev/null; then \
+		echo "WARNING: kdotool/xdotool/wmctrl not found — falling back to /proc scan (less accurate)"; \
 	fi; \
 	if ! command -v nmcli >/dev/null && ! command -v rfkill >/dev/null; then \
 		echo "MISSING: nmcli (NetworkManager) or rfkill (util-linux)";   ok=false; \
