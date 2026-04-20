@@ -160,18 +160,22 @@ has_visible_window() {
         local found=0
         for wid in $(kdotool search --pid "$pid" 2>/dev/null); do
             found=1
-            [[ "$(kdotool getwindowminimized "$wid" 2>/dev/null)" == "0" ]] && return 0
+            # KWin DBus로 minimized 상태 정확히 판별
+            if command -v qdbus &>/dev/null; then
+                local info
+                info=$(qdbus org.kde.KWin /KWin getWindowInfo "$wid" 2>/dev/null)
+                grep -q "^minimized: false$" <<< "$info" && return 0
+            else
+                return 0  # qdbus 없으면 창 존재 = visible로 간주
+            fi
         done
-        # kdotool로 창을 찾았지만 전부 최소화 상태
-        (( found )) && return 1
-        # 창을 못 찾음 → 안전하게 보인다고 가정
-        return 0
+        (( found )) && return 1   # 창 찾았지만 전부 minimized
+        return 0                   # 창 못 찾음 → 보인다고 가정 (안전)
     elif command -v xdotool &>/dev/null; then
-        # X11 전용: Wayland에서는 네이티브 창을 못 찾으므로 사용 안 함
         [[ -n "${WAYLAND_DISPLAY:-}" ]] && return 0
         [[ -n "$(xdotool search --pid "$pid" --onlyvisible 2>/dev/null)" ]]
     else
-        return 0  # 판단 불가 → 보인다고 가정 (안전)
+        return 0
     fi
 }
 
