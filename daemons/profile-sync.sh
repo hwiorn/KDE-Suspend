@@ -22,7 +22,7 @@ declare -A EPP_MAP=(
 declare -A MAX_PERF_MAP=(
     ["performance"]="${SYNC_MAX_PERF_PERFORMANCE:-100}"
     ["balanced-performance"]="${SYNC_MAX_PERF_BALANCED_PERF:-100}"
-    ["balanced"]="${SYNC_MAX_PERF_BALANCED:-90}"
+    ["balanced"]="${SYNC_MAX_PERF_BALANCED:-100}"   # EPP hint만, 하드 캡 없음
     ["low-power-ac"]="${SYNC_MAX_PERF_LOW_POWER_AC:-75}"
     ["low-power-bat"]="${SYNC_MAX_PERF_LOW_POWER_BAT:-60}"
 )
