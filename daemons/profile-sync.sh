@@ -7,7 +7,7 @@
 [[ -f /etc/kde-suspend.conf ]] && source /etc/kde-suspend.conf
 
 PLATFORM_PROFILE=/sys/firmware/acpi/platform_profile
-POLL_INTERVAL=1
+POLL_INTERVAL="${SYNC_POLL_INTERVAL:-5}"
 
 # Profile → EPP mapping (overridable via /etc/kde-suspend.conf)
 declare -A EPP_MAP=(
