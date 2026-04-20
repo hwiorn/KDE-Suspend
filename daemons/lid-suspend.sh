@@ -13,6 +13,10 @@ cleanup() {
 trap cleanup SIGTERM SIGINT
 
 handle_lid_close() {
+    if has_external_display; then
+        log "LID closed — external display active, skipping suspend"
+        return
+    fi
     log "LID closed — suspending GUI processes"
     local audio_pids
     audio_pids=$(get_audio_pids)

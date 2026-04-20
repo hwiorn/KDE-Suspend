@@ -64,7 +64,9 @@ while true; do
     for pid in "${!UNFOCUS_TIME[@]}"; do
         elapsed=$(( now - ${UNFOCUS_TIME[$pid]} ))
         if (( elapsed >= GRACE_PERIOD )); then
-            if ! is_excluded "$pid" && ! is_playing_media "$pid" "$audio_pids"; then
+            if ! is_excluded "$pid" \
+               && ! is_playing_media "$pid" "$audio_pids" \
+               && ! has_visible_window "$pid"; then
                 suspend_tree "$pid" "$FOCUS_STATE_FILE"
             fi
             unset "UNFOCUS_TIME[$pid]"

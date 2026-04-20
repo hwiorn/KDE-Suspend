@@ -30,6 +30,13 @@ EXCLUDE_PATTERNS=(
     at-spi-bus-laun at-spi2-registr
     ibus-daemon fcitx5 fcitx
     ssh-agent gpg-agent
+    # Terminal emulators — pty 상태가 SIGSTOP/CONT 후 깨짐
+    ghostty alacritty kitty wezterm foot xterm rxvt urxvt
+    konsole yakuake xfce4-terminal tilix terminator
+    # Terminal multiplexers
+    tmux screen zellij
+    # Shells (fallback /proc 스캔 시 안전망)
+    bash zsh fish sh dash
     # Our own daemons
     lid-suspend focus-suspend
 )
@@ -112,6 +119,30 @@ get_window_pids() {
         for pid in $(pgrep -u "$uid"); do
             grep -qzE '^(DISPLAY|WAYLAND_DISPLAY)=' "/proc/$pid/environ" 2>/dev/null && echo "$pid"
         done | sort -un
+    fi
+}
+
+# 외장 모니터 연결 여부 (DRM connector 수로 판단)
+has_external_display() {
+    local count=0
+    for f in /sys/class/drm/card*/card*-*/status; do
+        [[ "$(cat "$f" 2>/dev/null)" == "connected" ]] && ((count++))
+    done
+    (( count > 1 ))
+}
+
+# 해당 PID의 창이 화면에 보이는지 (최소화 안 됨)
+has_visible_window() {
+    local pid=$1
+    if command -v xdotool &>/dev/null; then
+        [[ -n "$(xdotool search --pid "$pid" --onlyvisible 2>/dev/null)" ]]
+    elif command -v kdotool &>/dev/null; then
+        for wid in $(kdotool search --pid "$pid" 2>/dev/null); do
+            [[ "$(kdotool getwindowminimized "$wid" 2>/dev/null)" == "0" ]] && return 0
+        done
+        return 1
+    else
+        return 0  # 판단 불가 → 보인다고 가정 (안전)
     fi
 }
 
