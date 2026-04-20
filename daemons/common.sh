@@ -67,11 +67,11 @@ get_process_tree() {
     done
 }
 
-# Returns PIDs currently outputting audio
+# Returns PIDs currently outputting audio (RUNNING sink-inputs only)
 get_audio_pids() {
     pactl list sink-inputs 2>/dev/null | awk '
-        /Sink Input #/ { state = "" }
-        /State:/       { state = $2 }
+        /Sink Input #/             { state = "" }
+        /State:/                   { state = $2 }
         /application\.process\.id/ {
             gsub(/"/, "", $NF)
             if (state == "RUNNING") print $NF
@@ -79,13 +79,34 @@ get_audio_pids() {
     '
 }
 
+# Returns binary basenames of processes currently outputting audio
+get_audio_binaries() {
+    pactl list sink-inputs 2>/dev/null | awk '
+        /Sink Input #/                  { state = ""; bin = "" }
+        /State:/                        { state = $2 }
+        /application\.process\.binary/ {
+            gsub(/"/, "", $NF)
+            n = split($NF, a, "/"); bin = a[n]   # basename 처리
+        }
+        state == "RUNNING" && bin != "" { print bin }
+    '
+}
+
 is_playing_media() {
     local pid=$1
     local audio_pids="${2:-$(get_audio_pids)}"
     [[ -z "$audio_pids" ]] && return 1
+
+    # 1. PID 트리 직접 매칭
     for p in $(get_process_tree "$pid"); do
         echo "$audio_pids" | grep -qx "$p" && return 0
     done
+
+    # 2. 프로세스 바이너리 이름으로 매칭 (Firefox 등 멀티프로세스 앱 대응)
+    local comm
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null) || return 1
+    get_audio_binaries | grep -qix "^${comm}$" && return 0
+
     return 1
 }
 
@@ -132,15 +153,23 @@ has_external_display() {
 }
 
 # 해당 PID의 창이 화면에 보이는지 (최소화 안 됨)
+# kdotool 우선 (KDE Wayland 네이티브), xdotool은 X11 전용
 has_visible_window() {
     local pid=$1
-    if command -v xdotool &>/dev/null; then
-        [[ -n "$(xdotool search --pid "$pid" --onlyvisible 2>/dev/null)" ]]
-    elif command -v kdotool &>/dev/null; then
+    if command -v kdotool &>/dev/null; then
+        local found=0
         for wid in $(kdotool search --pid "$pid" 2>/dev/null); do
+            found=1
             [[ "$(kdotool getwindowminimized "$wid" 2>/dev/null)" == "0" ]] && return 0
         done
-        return 1
+        # kdotool로 창을 찾았지만 전부 최소화 상태
+        (( found )) && return 1
+        # 창을 못 찾음 → 안전하게 보인다고 가정
+        return 0
+    elif command -v xdotool &>/dev/null; then
+        # X11 전용: Wayland에서는 네이티브 창을 못 찾으므로 사용 안 함
+        [[ -n "${WAYLAND_DISPLAY:-}" ]] && return 0
+        [[ -n "$(xdotool search --pid "$pid" --onlyvisible 2>/dev/null)" ]]
     else
         return 0  # 판단 불가 → 보인다고 가정 (안전)
     fi

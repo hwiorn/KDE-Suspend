@@ -63,12 +63,19 @@ while true; do
     audio_pids=$(get_audio_pids)
     for pid in "${!UNFOCUS_TIME[@]}"; do
         elapsed=$(( now - ${UNFOCUS_TIME[$pid]} ))
-        if (( elapsed >= GRACE_PERIOD )); then
-            if ! is_excluded "$pid" \
-               && ! is_playing_media "$pid" "$audio_pids" \
-               && ! has_visible_window "$pid"; then
-                suspend_tree "$pid" "$FOCUS_STATE_FILE"
-            fi
+        (( elapsed < GRACE_PERIOD )) && continue
+
+        if is_excluded "$pid"; then
+            unset "UNFOCUS_TIME[$pid]"
+        elif is_playing_media "$pid" "$audio_pids"; then
+            # 미디어 재생 중 → 추적 중단 (재생 끝나면 포커스 변경 시 재추적)
+            unset "UNFOCUS_TIME[$pid]"
+        elif has_visible_window "$pid"; then
+            # 보이는 창 → 타이머 리셋, 나중에 최소화되면 그때 suspend
+            UNFOCUS_TIME[$pid]=$now
+        else
+            # 최소화/숨김 상태 → suspend
+            suspend_tree "$pid" "$FOCUS_STATE_FILE"
             unset "UNFOCUS_TIME[$pid]"
         fi
     done
