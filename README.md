@@ -34,20 +34,30 @@ kde-suspend/
 
 ## 의존성
 
-| 패키지 | 용도 |
-|--------|------|
-| `gdbus` (glib2) | LID/AC 이벤트 감지 (logind DBus) |
-| `pactl` (libpulse) | 오디오 재생 감지 |
-| `systemctl`, `udevadm` (systemd) | 서비스 관리, 디바이스 정착 대기 |
-| `kdotool` 또는 `xdotool` | 윈도우 PID 추적 |
-| `nmcli` (NetworkManager) 또는 `rfkill` | WiFi 제어 |
-| `bluetoothctl` (bluez) 또는 `rfkill` | Bluetooth 제어 |
-| `iptsd-systemd` (iptsd) | 터치/스타일러스 데몬 제어 |
+| 패키지 | 용도 | 필수 여부 |
+|--------|------|-----------|
+| `gdbus` (glib2) | LID/AC 이벤트 감지 (logind DBus) | 필수 |
+| `pactl` (libpulse) | 오디오 재생 감지 | 필수 |
+| `systemctl`, `udevadm` (systemd) | 서비스 관리, 디바이스 정착 대기 | 필수 |
+| `nmcli` (NetworkManager) 또는 `rfkill` | WiFi 제어 (sleep hook) | 필수 |
+| `bluetoothctl` (bluez) 또는 `rfkill` | Bluetooth 제어 (sleep hook) | 필수 |
+| `iptsd-systemd` (iptsd) | 터치/스타일러스 데몬 제어 | 필수 |
+| `kdotool` | 활성 윈도우 PID 추적 (KDE Wayland) | **focus-suspend 필수** |
+| `xdotool` | 활성 윈도우 PID 추적 (X11/XWayland) | focus-suspend 대안 |
+
+> **주의**: `kdotool`/`xdotool` 없이는 `focus-suspend` 데몬이 동작하지 않습니다.
+> KDE Wayland 환경에서는 `kdotool`(AUR)을 권장합니다.
+> `lid-suspend`와 `power-suspend`는 이 의존성 없이도 정상 동작합니다.
 
 ```bash
-# Arch Linux / Manjaro
-sudo pacman -S glib2 libpulse xdotool networkmanager bluez-utils
-# kdotool은 AUR: yay -S kdotool (Wayland 권장)
+# Arch Linux / Manjaro — 필수 패키지
+sudo pacman -S glib2 libpulse networkmanager bluez-utils
+
+# focus-suspend 사용 시 (KDE Wayland 권장)
+yay -S kdotool
+
+# focus-suspend 사용 시 (X11/XWayland 환경)
+sudo pacman -S xdotool
 ```
 
 ## 설치
