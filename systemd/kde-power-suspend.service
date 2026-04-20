@@ -1,0 +1,13 @@
+[Unit]
+Description=KDE Suspend - Auto-suspend on AC unplug + lid close
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/lib/kde-suspend/power-suspend.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

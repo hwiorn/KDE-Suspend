@@ -10,6 +10,8 @@ SCAN_INTERVAL="${KDE_SUSPEND_SCAN:-30}"
 STATE_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kde-suspend"
 LID_STATE_FILE="$STATE_DIR/lid-stopped-pids"
 FOCUS_STATE_FILE="$STATE_DIR/focus-stopped-pids"
+WIFI_STATE_FILE="$STATE_DIR/wifi-state"
+BT_STATE_FILE="$STATE_DIR/bt-state"
 
 mkdir -p "$STATE_DIR"
 
@@ -165,4 +167,42 @@ resume_all() {
     done < "$state_file"
     : > "$state_file"
     ((count > 0)) && log "CONT  all ($count processes from $state_file)"
+}
+
+# --- WiFi helpers ---
+
+get_wifi_state() {
+    if command -v nmcli &>/dev/null; then
+        nmcli radio wifi 2>/dev/null
+    elif command -v rfkill &>/dev/null; then
+        rfkill list wifi 2>/dev/null | grep -q "Soft blocked: no" && echo "enabled" || echo "disabled"
+    fi
+}
+
+set_wifi() {
+    local state=$1   # "on" or "off"
+    if command -v nmcli &>/dev/null; then
+        nmcli radio wifi "$state" 2>/dev/null
+    elif command -v rfkill &>/dev/null; then
+        [[ "$state" == "off" ]] && rfkill block wifi || rfkill unblock wifi
+    fi
+}
+
+# --- Bluetooth helpers ---
+
+get_bt_state() {
+    if command -v bluetoothctl &>/dev/null; then
+        bluetoothctl show 2>/dev/null | awk '/Powered:/ {print $2; exit}'
+    elif command -v rfkill &>/dev/null; then
+        rfkill list bluetooth 2>/dev/null | grep -q "Soft blocked: no" && echo "yes" || echo "no"
+    fi
+}
+
+set_bt() {
+    local state=$1   # "on" or "off"
+    if command -v bluetoothctl &>/dev/null; then
+        bluetoothctl power "$state" 2>/dev/null
+    elif command -v rfkill &>/dev/null; then
+        [[ "$state" == "off" ]] && rfkill block bluetooth || rfkill unblock bluetooth
+    fi
 }
