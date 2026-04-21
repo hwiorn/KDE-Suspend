@@ -5,13 +5,29 @@ SLEEP_HOOK_DIR := /usr/lib/systemd/system-sleep
 SYS_LIB_DIR  := /usr/local/lib/kde-suspend
 UDEV_DIR     := /etc/udev/rules.d
 
-.PHONY: install uninstall setup install-hooks uninstall-hooks \
+.PHONY: install _do_install uninstall install-hooks uninstall-hooks \
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
         enable disable status check-deps resume-all
 
 # ── User daemons + services (no sudo) ────────────────────────────────
-install: check-deps
+install:
+	@if systemctl --user is-active kde-focus-suspend.service >/dev/null 2>&1 || \
+	    systemctl --user is-active kde-lid-suspend.service   >/dev/null 2>&1 || \
+	    [ -d "$(LIB_DIR)" ]; then \
+		echo "KDE Suspend is already installed."; \
+		echo "  [r] reinstall   [u] uninstall   [q] quit"; \
+		printf "Choice: "; read -r ans; \
+		case "$$ans" in \
+			r|R) $(MAKE) _do_install ;; \
+			u|U) $(MAKE) uninstall ;; \
+			*)   echo "Aborted." ;; \
+		esac; \
+	else \
+		$(MAKE) _do_install; \
+	fi
+
+_do_install: check-deps
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -46,32 +62,6 @@ uninstall: resume-all
 	@echo ""
 	@echo "  User daemons uninstalled. Run 'sudo make uninstall-hooks' to remove system hooks."
 	@echo ""
-
-# ── Toggle installer ─────────────────────────────────────────────────
-setup:
-	@if systemctl --user is-active kde-focus-suspend.service >/dev/null 2>&1 || \
-	    systemctl --user is-active kde-lid-suspend.service   >/dev/null 2>&1; then \
-		echo "KDE Suspend is currently INSTALLED and running."; \
-		echo "  [r] reinstall   [u] uninstall   [q] quit"; \
-		printf "Choice: "; read -r ans; \
-		case "$$ans" in \
-			r|R) $(MAKE) install ;; \
-			u|U) $(MAKE) uninstall ;; \
-			*)   echo "Aborted." ;; \
-		esac; \
-	elif [ -d "$(LIB_DIR)" ] || [ -f "$(SYSTEMD_DIR)/kde-focus-suspend.service" ]; then \
-		echo "KDE Suspend is INSTALLED but not running."; \
-		echo "  [s] start/enable   [u] uninstall   [q] quit"; \
-		printf "Choice: "; read -r ans; \
-		case "$$ans" in \
-			s|S) $(MAKE) install ;; \
-			u|U) $(MAKE) uninstall ;; \
-			*)   echo "Aborted." ;; \
-		esac; \
-	else \
-		echo "KDE Suspend is NOT installed."; \
-		$(MAKE) install; \
-	fi
 
 # ── System sleep hooks (requires sudo) ───────────────────────────────
 install-hooks:
