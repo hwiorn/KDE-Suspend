@@ -155,31 +155,54 @@ has_external_display() {
     (( count > 1 ))
 }
 
-# 해당 PID의 창이 화면에 보이는지 (최소화 안 됨)
-# kdotool 우선 (KDE Wayland 네이티브), xdotool은 X11 전용
+# 해당 PID의 창이 화면에 보이는지 (최소화/다른 데스크탑/가려짐 판별)
+# 판별 순서: minimized → 다른 가상 데스크탑 → active 창에 완전히 가려짐 → 보임
 has_visible_window() {
     local pid=$1
     if command -v kdotool &>/dev/null; then
-        local found=0 cur_desktop wid
+        local found=0 cur_desktop ax="" ay="" aw="" ah=""
         cur_desktop=$(kdotool get_desktop 2>/dev/null)
-        # kdotool search --pid 는 PID 필터가 동작하지 않으므로
-        # 전체 창을 순회하며 getwindowpid 로 직접 필터링
+
+        # 포커스된 창의 geometry를 한 번만 가져와 occlusion 판별에 재사용
+        if command -v qdbus &>/dev/null; then
+            local active_wid ainfo
+            active_wid=$(kdotool getactivewindow 2>/dev/null)
+            if [[ -n "$active_wid" ]]; then
+                ainfo=$(qdbus org.kde.KWin /KWin getWindowInfo "$active_wid" 2>/dev/null)
+                ax=$(awk '/^x:/{print $2}' <<< "$ainfo")
+                ay=$(awk '/^y:/{print $2}' <<< "$ainfo")
+                aw=$(awk '/^width:/{print $2}' <<< "$ainfo")
+                ah=$(awk '/^height:/{print $2}' <<< "$ainfo")
+            fi
+        fi
+
         while IFS= read -r wid; do
             [[ "$(kdotool getwindowpid "$wid" 2>/dev/null)" == "$pid" ]] || continue
             found=1
+            local info="" x="" y="" w="" h=""
             if command -v qdbus &>/dev/null; then
-                local info
                 info=$(qdbus org.kde.KWin /KWin getWindowInfo "$wid" 2>/dev/null)
                 grep -q "^minimized: true$" <<< "$info" && continue
+                x=$(awk '/^x:/{print $2}' <<< "$info")
+                y=$(awk '/^y:/{print $2}' <<< "$info")
+                w=$(awk '/^width:/{print $2}' <<< "$info")
+                h=$(awk '/^height:/{print $2}' <<< "$info")
             fi
+            # 다른 가상 데스크탑 체크
             if [[ -n "$cur_desktop" ]]; then
                 local win_desktop
                 win_desktop=$(kdotool get_desktop_for_window "$wid" 2>/dev/null)
-                [[ "$win_desktop" == "null" || "$win_desktop" == "$cur_desktop" ]] && return 0
-                continue
-            else
-                return 0
+                [[ "$win_desktop" != "null" && "$win_desktop" != "$cur_desktop" ]] && continue
             fi
+            # Occlusion: active 창의 bbox가 이 창을 완전히 포함하면 가려진 것
+            # geometry 값이 소수점일 수 있으므로 정수 변환 후 비교
+            if [[ -n "$ax" && -n "$x" && -n "$w" ]]; then
+                local ix iy iw ih iax iay iaw iah
+                ix=${x%.*}; iy=${y%.*}; iw=${w%.*}; ih=${h%.*}
+                iax=${ax%.*}; iay=${ay%.*}; iaw=${aw%.*}; iah=${ah%.*}
+                (( iax <= ix && iay <= iy && iax + iaw >= ix + iw && iay + iah >= iy + ih )) && continue
+            fi
+            return 0  # 보임: 최소화 아님 + 현재 데스크탑 + 가려지지 않음
         done < <(kdotool search "" 2>/dev/null)
         (( found )) && return 1
         return 0
