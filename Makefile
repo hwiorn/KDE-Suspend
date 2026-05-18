@@ -6,25 +6,42 @@ SYS_LIB_DIR  := /usr/local/lib/kde-suspend
 UDEV_DIR     := /etc/udev/rules.d
 
 .PHONY: install uninstall install-user uninstall-user \
+        install-system uninstall-system \
         install-hooks uninstall-hooks \
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
         enable disable status check-deps resume-all
 
-# ── Full install / uninstall (user + system) ─────────────────────────
-install: check-deps install-user
+# ── Full install / uninstall (run as normal user, not sudo) ──────────
+install: check-deps
+	@if [ "$$(id -u)" = "0" ]; then \
+	    echo "ERROR: run 'make install' as a regular user, not sudo."; \
+	    echo "       sudo is invoked automatically for system components."; \
+	    exit 1; \
+	fi
+	$(MAKE) install-user
 	@echo "==> Installing system components (sudo required)..."
-	sudo $(MAKE) install-hooks install-profile install-profile-sync
+	sudo $(MAKE) install-system
 	@echo ""
 	@echo "  Installation complete."
 	@echo ""
 
-uninstall: resume-all uninstall-user
+uninstall:
+	@if [ "$$(id -u)" = "0" ]; then \
+	    echo "ERROR: run 'make uninstall' as a regular user, not sudo."; \
+	    exit 1; \
+	fi
+	$(MAKE) resume-all uninstall-user
 	@echo "==> Removing system components (sudo required)..."
-	sudo $(MAKE) uninstall-hooks uninstall-profile uninstall-profile-sync
+	sudo $(MAKE) uninstall-system
 	@echo ""
 	@echo "  Uninstallation complete."
 	@echo ""
+
+# ── System-only targets (called via sudo internally) ─────────────────
+install-system: install-hooks install-profile install-profile-sync
+
+uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps
