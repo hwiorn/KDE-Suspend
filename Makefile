@@ -5,13 +5,29 @@ SLEEP_HOOK_DIR := /usr/lib/systemd/system-sleep
 SYS_LIB_DIR  := /usr/local/lib/kde-suspend
 UDEV_DIR     := /etc/udev/rules.d
 
-.PHONY: install uninstall install-hooks uninstall-hooks \
+.PHONY: install uninstall install-user uninstall-user \
+        install-hooks uninstall-hooks \
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
         enable disable status check-deps resume-all
 
+# ── Full install / uninstall (user + system) ─────────────────────────
+install: check-deps install-user
+	@echo "==> Installing system components (sudo required)..."
+	sudo $(MAKE) install-hooks install-profile install-profile-sync
+	@echo ""
+	@echo "  Installation complete."
+	@echo ""
+
+uninstall: resume-all uninstall-user
+	@echo "==> Removing system components (sudo required)..."
+	sudo $(MAKE) uninstall-hooks uninstall-profile uninstall-profile-sync
+	@echo ""
+	@echo "  Uninstallation complete."
+	@echo ""
+
 # ── User daemons + services (no sudo) ────────────────────────────────
-install: check-deps
+install-user: check-deps
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -28,11 +44,8 @@ install: check-deps
 	systemctl --user enable --now kde-lid-suspend.service
 	systemctl --user enable --now kde-focus-suspend.service
 	systemctl --user enable --now kde-power-suspend.service
-	@echo ""
-	@echo "  User daemons installed. Run 'sudo make install-hooks' for system sleep hooks."
-	@echo ""
 
-uninstall: resume-all
+uninstall-user: resume-all
 	@echo "==> Stopping & disabling user services..."
 	-systemctl --user disable --now kde-lid-suspend.service   2>/dev/null
 	-systemctl --user disable --now kde-focus-suspend.service 2>/dev/null
@@ -43,9 +56,6 @@ uninstall: resume-all
 	rm -f  $(SYSTEMD_DIR)/kde-power-suspend.service
 	rm -rf $(LIB_DIR)
 	systemctl --user daemon-reload
-	@echo ""
-	@echo "  User daemons uninstalled. Run 'sudo make uninstall-hooks' to remove system hooks."
-	@echo ""
 
 # ── System sleep hooks (requires sudo) ───────────────────────────────
 install-hooks:

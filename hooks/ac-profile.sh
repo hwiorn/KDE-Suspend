@@ -3,12 +3,14 @@
 # Triggered by udev on power supply state changes. Runs as root.
 #
 # Settings (override in /etc/kde-suspend.conf):
-#   PROFILE_AC      platform_profile on AC        (default: balanced)
-#   PROFILE_BAT     platform_profile on battery    (default: low-power)
-#   EPP_AC          Energy Performance Pref on AC  (default: balance_performance)
-#   EPP_BAT         Energy Performance Pref on bat (default: balance_power)
-#   MAX_PERF_AC     intel_pstate max_perf_pct on AC  (default: 100)
-#   MAX_PERF_BAT    intel_pstate max_perf_pct on bat (default: 75)
+#   PROFILE_AC          platform_profile on AC           (default: low-power)
+#   PROFILE_BAT         platform_profile on battery      (default: low-power)
+#   EPP_AC              Energy Performance Pref on AC    (default: balance_performance)
+#   EPP_BAT             Energy Performance Pref on bat   (default: balance_power)
+#   MAX_PERF_AC         intel_pstate max_perf_pct on AC  (default: 75)
+#   MAX_PERF_BAT        intel_pstate max_perf_pct on bat (default: 60)
+#   MAX_PERF_LID_AC     max_perf_pct when lid closed+AC  (default: 30)
+#   MAX_PERF_LID_BAT    max_perf_pct when lid closed+bat (default: 25)
 
 [[ -f /etc/kde-suspend.conf ]] && source /etc/kde-suspend.conf
 
@@ -18,8 +20,11 @@ EPP_AC="${EPP_AC:-balance_performance}"
 EPP_BAT="${EPP_BAT:-balance_power}"
 MAX_PERF_AC="${MAX_PERF_AC:-75}"
 MAX_PERF_BAT="${MAX_PERF_BAT:-60}"
+MAX_PERF_LID_AC="${MAX_PERF_LID_AC:-100}"
+MAX_PERF_LID_BAT="${MAX_PERF_LID_BAT:-25}"
 
 PLATFORM_PROFILE=/sys/firmware/acpi/platform_profile
+LID_STATE_FILE=/run/kde-suspend/lid-state
 
 log() { logger -t "kde-suspend-profile" "$1"; }
 
@@ -38,6 +43,10 @@ set_max_perf() {
     [[ -w "$f" ]] && echo "$1" > "$f"
 }
 
+is_lid_closed() {
+    [[ "$(cat "$LID_STATE_FILE" 2>/dev/null)" == "closed" ]]
+}
+
 # POWER_SUPPLY_ONLINE is set by udev; fall back to sysfs read on manual run
 if [[ -n "${POWER_SUPPLY_ONLINE:-}" ]]; then
     online="$POWER_SUPPLY_ONLINE"
@@ -48,15 +57,29 @@ fi
 
 case "${online:-1}" in
     1)
-        log "AC → profile=$PROFILE_AC epp=$EPP_AC max_perf=${MAX_PERF_AC}%"
-        set_platform_profile "$PROFILE_AC"
-        set_epp "$EPP_AC"
-        set_max_perf "$MAX_PERF_AC"
+        if is_lid_closed; then
+            log "AC (lid closed) → profile=$PROFILE_AC epp=$EPP_AC max_perf=${MAX_PERF_LID_AC}%"
+            set_platform_profile "$PROFILE_AC"
+            set_epp "$EPP_AC"
+            set_max_perf "$MAX_PERF_LID_AC"
+        else
+            log "AC → profile=$PROFILE_AC epp=$EPP_AC max_perf=${MAX_PERF_AC}%"
+            set_platform_profile "$PROFILE_AC"
+            set_epp "$EPP_AC"
+            set_max_perf "$MAX_PERF_AC"
+        fi
         ;;
     0)
-        log "Battery → profile=$PROFILE_BAT epp=$EPP_BAT max_perf=${MAX_PERF_BAT}%"
-        set_platform_profile "$PROFILE_BAT"
-        set_epp "$EPP_BAT"
-        set_max_perf "$MAX_PERF_BAT"
+        if is_lid_closed; then
+            log "Battery (lid closed) → profile=$PROFILE_BAT epp=$EPP_BAT max_perf=${MAX_PERF_LID_BAT}%"
+            set_platform_profile "$PROFILE_BAT"
+            set_epp "$EPP_BAT"
+            set_max_perf "$MAX_PERF_LID_BAT"
+        else
+            log "Battery → profile=$PROFILE_BAT epp=$EPP_BAT max_perf=${MAX_PERF_BAT}%"
+            set_platform_profile "$PROFILE_BAT"
+            set_epp "$EPP_BAT"
+            set_max_perf "$MAX_PERF_BAT"
+        fi
         ;;
 esac
