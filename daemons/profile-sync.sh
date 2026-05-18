@@ -29,7 +29,7 @@ declare -A MAX_PERF_MAP=(
 )
 
 # LID-closed CPU cap — overrides profile limits to silence the fan
-MAX_PERF_LID_AC="${MAX_PERF_LID_AC:-100}"
+MAX_PERF_LID_AC="${MAX_PERF_LID_AC:-75}"
 MAX_PERF_LID_BAT="${MAX_PERF_LID_BAT:-25}"
 
 LID_STATE_FILE=/run/kde-suspend/lid-state

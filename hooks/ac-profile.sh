@@ -20,7 +20,7 @@ EPP_AC="${EPP_AC:-balance_performance}"
 EPP_BAT="${EPP_BAT:-balance_power}"
 MAX_PERF_AC="${MAX_PERF_AC:-75}"
 MAX_PERF_BAT="${MAX_PERF_BAT:-60}"
-MAX_PERF_LID_AC="${MAX_PERF_LID_AC:-100}"
+MAX_PERF_LID_AC="${MAX_PERF_LID_AC:-75}"
 MAX_PERF_LID_BAT="${MAX_PERF_LID_BAT:-25}"
 
 PLATFORM_PROFILE=/sys/firmware/acpi/platform_profile
