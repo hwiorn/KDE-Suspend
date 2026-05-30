@@ -4,12 +4,14 @@ RUNTIME_DIR  := $(or $(XDG_RUNTIME_DIR),/run/user/$(shell id -u))
 SLEEP_HOOK_DIR := /usr/lib/systemd/system-sleep
 SYS_LIB_DIR  := /usr/local/lib/kde-suspend
 UDEV_DIR     := /etc/udev/rules.d
+SLEEP_CONF_DIR := /etc/systemd/sleep.conf.d
 
 .PHONY: install uninstall install-user uninstall-user \
         install-system uninstall-system \
         install-hooks uninstall-hooks \
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
+        install-hibernate-conf uninstall-hibernate-conf \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -39,9 +41,9 @@ uninstall:
 	@echo ""
 
 # ── System-only targets (called via sudo internally) ─────────────────
-install-system: install-hooks install-profile install-profile-sync
+install-system: install-hooks install-profile install-profile-sync install-hibernate-conf
 
-uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync
+uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps
@@ -136,6 +138,23 @@ uninstall-profile-sync:
 	systemctl daemon-reload
 	@echo ""
 	@echo "  Profile sync removed."
+	@echo ""
+
+# ── Hibernate sleep config (requires sudo) ───────────────────────────
+install-hibernate-conf:
+	@echo "==> Installing systemd sleep config to $(SLEEP_CONF_DIR)..."
+	mkdir -p $(SLEEP_CONF_DIR)
+	printf '[Sleep]\nHibernateDelaySec=30min\nHibernateOnACPower=no\n' \
+	    > $(SLEEP_CONF_DIR)/kde-suspend-hibernate.conf
+	@echo ""
+	@echo "  Hibernate config installed. (30min delay, AC: no hibernate)"
+	@echo ""
+
+uninstall-hibernate-conf:
+	@echo "==> Removing systemd sleep config..."
+	rm -f $(SLEEP_CONF_DIR)/kde-suspend-hibernate.conf
+	@echo ""
+	@echo "  Hibernate config removed."
 	@echo ""
 
 # ── Helpers ───────────────────────────────────────────────────────────
