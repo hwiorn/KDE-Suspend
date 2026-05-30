@@ -23,7 +23,8 @@ case $1 in
     # Wait for udev to finish processing device events before starting iptsd.
     # Without this, iptsd races the device initialization and fails on first
     # try, causing systemd to retry with a delay.
-    udevadm settle --timeout=5
+    # NOTE: 26/05/30 Changed timeout to 10 because sometimes touchscreen didn't work after wake-up
+    udevadm settle --timeout=10
 
     iptsd-systemd -- start
     ;;
