@@ -12,6 +12,8 @@ SLEEP_CONF_DIR := /etc/systemd/sleep.conf.d
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
         install-hibernate-conf uninstall-hibernate-conf \
+        install-powerdevil-conf uninstall-powerdevil-conf \
+        install-kwin-brightness-conf uninstall-kwin-brightness-conf \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -46,7 +48,7 @@ install-system: install-hooks install-profile install-profile-sync install-hiber
 uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf
 
 # ── User daemons + services (no sudo) ────────────────────────────────
-install-user: check-deps
+install-user: check-deps install-powerdevil-conf install-kwin-brightness-conf
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -64,7 +66,7 @@ install-user: check-deps
 	systemctl --user enable --now kde-focus-suspend.service
 	systemctl --user enable --now kde-power-suspend.service
 
-uninstall-user: resume-all
+uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-conf
 	@echo "==> Stopping & disabling user services..."
 	-systemctl --user disable --now kde-lid-suspend.service   2>/dev/null
 	-systemctl --user disable --now kde-focus-suspend.service 2>/dev/null
@@ -79,8 +81,9 @@ uninstall-user: resume-all
 # ── System sleep hooks (requires sudo) ───────────────────────────────
 install-hooks:
 	@echo "==> Installing system sleep hooks to $(SLEEP_HOOK_DIR)..."
-	install -m 755 hooks/suspend_and_hibernate_fix.sh $(SLEEP_HOOK_DIR)/
-	install -m 755 hooks/kde-suspend-network.sh       $(SLEEP_HOOK_DIR)/
+	install -m 755 hooks/suspend_and_hibernate_fix.sh        $(SLEEP_HOOK_DIR)/
+	install -m 755 hooks/kde-suspend-network.sh              $(SLEEP_HOOK_DIR)/
+	install -m 755 hooks/kde-suspend-hibernate-guard.sh      $(SLEEP_HOOK_DIR)/
 	@echo ""
 	@echo "  System sleep hooks installed."
 	@echo ""
@@ -89,6 +92,7 @@ uninstall-hooks:
 	@echo "==> Removing system sleep hooks..."
 	rm -f $(SLEEP_HOOK_DIR)/suspend_and_hibernate_fix.sh
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-network.sh
+	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-hibernate-guard.sh
 	@echo ""
 	@echo "  System sleep hooks removed."
 	@echo ""
@@ -155,6 +159,61 @@ uninstall-hibernate-conf:
 	rm -f $(SLEEP_CONF_DIR)/kde-suspend-hibernate.conf
 	@echo ""
 	@echo "  Hibernate config removed."
+	@echo ""
+
+# ── Powerdevil display config (no sudo) ──────────────────────────────
+install-powerdevil-conf:
+	@echo "==> Configuring powerdevil display settings..."
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec 0
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key UseProfileSpecificDisplayBrightness false
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec 0
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness false
+	systemctl --user restart plasma-powerdevil
+	@echo ""
+	@echo "  Powerdevil: dim disabled, profile brightness control disabled."
+	@echo ""
+
+uninstall-powerdevil-conf:
+	@echo "==> Reverting powerdevil display settings..."
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec 30
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key UseProfileSpecificDisplayBrightness true
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec 30
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness true
+	systemctl --user restart plasma-powerdevil
+	@echo ""
+	@echo "  Powerdevil: display settings restored to defaults."
+	@echo ""
+
+# ── KWin automatic brightness curve (no sudo) ────────────────────────
+# Curve: [lux@0%, lux@20%, lux@40%, lux@60%, lux@80%, lux@100%]
+BRIGHTNESS_CURVE := [0, 100, 500, 2000, 10000, 50000]
+
+install-kwin-brightness-conf:
+	@echo "==> Calibrating KWin auto-brightness curve for eDP-1..."
+	sudo systemctl stop iio-sensor-proxy
+	python3 -c "import json; \
+f='$(HOME)/.config/kwinoutputconfig.json'; \
+data=json.load(open(f)); \
+[disp.update({'autoBrightnessCurve': $(BRIGHTNESS_CURVE), 'automaticBrightness': True}) for item in data if 'data' in item for disp in item['data'] if disp.get('connectorName')=='eDP-1']; \
+json.dump(data, open(f,'w'), indent=4)"
+	qdbus6 org.kde.KWin /KWin reconfigure
+	sudo systemctl start iio-sensor-proxy
+	@echo ""
+	@echo "  eDP-1 curve: 0→0%  100→20%  500→40%  2000→60%  10000→80%  50000→100%"
+	@echo ""
+
+uninstall-kwin-brightness-conf:
+	@echo "==> Resetting KWin auto-brightness curve for eDP-1..."
+	sudo systemctl stop iio-sensor-proxy
+	python3 -c "import json; \
+f='$(HOME)/.config/kwinoutputconfig.json'; \
+data=json.load(open(f)); \
+[disp.update({'autoBrightnessCurve': [0,0,0,0,0,0], 'automaticBrightness': False}) for item in data if 'data' in item for disp in item['data'] if disp.get('connectorName')=='eDP-1']; \
+json.dump(data, open(f,'w'), indent=4)"
+	qdbus6 org.kde.KWin /KWin reconfigure
+	sudo systemctl start iio-sensor-proxy
+	@echo ""
+	@echo "  KWin: auto-brightness curve reset, automatic brightness disabled."
 	@echo ""
 
 # ── Helpers ───────────────────────────────────────────────────────────
