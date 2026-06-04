@@ -1,0 +1,9 @@
+# Agent / IDE session metadata
+.grok/
+.omc/
+
+# Local debug and evtest logs
+*.log
+
+# Device-specific IPTSD calibration experiments (not install artifacts)
+iptsd_calib_*.conf
