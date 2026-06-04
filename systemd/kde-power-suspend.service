@@ -1,5 +1,5 @@
 [Unit]
-Description=KDE Suspend - Auto-suspend on AC unplug + lid close
+Description=KDE Suspend - Suspend-then-hibernate on AC unplug + lid close
 After=graphical-session.target
 PartOf=graphical-session.target
 

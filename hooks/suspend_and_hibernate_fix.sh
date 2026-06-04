@@ -20,6 +20,10 @@ case $1 in
     modprobe intel_quickspi
     modprobe surface_serial_hub
 
+    # Force udev to recognize the newly loaded modules/devices immediately.
+    # This ensures 'udevadm settle' actually waits for these specific devices.
+    udevadm trigger
+
     # Wait for udev to finish processing device events before starting iptsd.
     # Without this, iptsd races the device initialization and fails on first
     # try, causing systemd to retry with a delay.

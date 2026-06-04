@@ -5,6 +5,8 @@ SLEEP_HOOK_DIR := /usr/lib/systemd/system-sleep
 SYS_LIB_DIR  := /usr/local/lib/kde-suspend
 UDEV_DIR     := /etc/udev/rules.d
 SLEEP_CONF_DIR := /etc/systemd/sleep.conf.d
+LOGIND_CONF_DIR := /etc/systemd/logind.conf.d
+SYSTEMD_UNIT_DIR := /etc/systemd/system
 
 .PHONY: install uninstall install-user uninstall-user \
         install-system uninstall-system \
@@ -12,8 +14,12 @@ SLEEP_CONF_DIR := /etc/systemd/sleep.conf.d
         install-profile uninstall-profile \
         install-profile-sync uninstall-profile-sync \
         install-hibernate-conf uninstall-hibernate-conf \
+        install-logind-conf uninstall-logind-conf \
+        install-freeze-sessions uninstall-freeze-sessions \
+        verify-hibernate-resume install-hibernate-resume install-sleep-fixes \
         install-powerdevil-conf uninstall-powerdevil-conf \
         install-kwin-brightness-conf uninstall-kwin-brightness-conf \
+        install-iptsd-fix uninstall-iptsd-fix \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -43,9 +49,11 @@ uninstall:
 	@echo ""
 
 # ── System-only targets (called via sudo internally) ─────────────────
-install-system: install-hooks install-profile install-profile-sync install-hibernate-conf
+install-system: install-hooks install-profile install-profile-sync install-hibernate-conf \
+    install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix
 
-uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf
+uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
+    uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps install-powerdevil-conf install-kwin-brightness-conf
@@ -161,32 +169,158 @@ uninstall-hibernate-conf:
 	@echo "  Hibernate config removed."
 	@echo ""
 
+# ── logind: power key + suspend-then-hibernate (requires sudo) ───────
+install-logind-conf:
+	@echo "==> Installing logind config to $(LOGIND_CONF_DIR)..."
+	mkdir -p $(LOGIND_CONF_DIR)
+	install -m 644 systemd-logind/kde-suspend-logind.conf $(LOGIND_CONF_DIR)/
+	@if systemctl reload systemd-logind 2>/dev/null; then \
+	    echo "  logind reloaded (config active, session kept)."; \
+	else \
+	    echo "  WARN: logind reload failed — reboot to apply (do NOT restart logind from Plasma)."; \
+	fi
+	@echo ""
+	@echo "  logind: HandlePowerKey=ignore, SleepOperation=suspend-then-hibernate"
+	@echo ""
+
+uninstall-logind-conf:
+	@echo "==> Removing logind config..."
+	rm -f $(LOGIND_CONF_DIR)/kde-suspend-logind.conf
+	@if systemctl reload systemd-logind 2>/dev/null; then \
+	    echo "  logind reloaded."; \
+	else \
+	    echo "  Reboot to fully restore previous logind settings."; \
+	fi
+	@echo ""
+	@echo "  logind config removed."
+	@echo ""
+
+# ── Re-enable session freeze for sleep (requires sudo) ───────────────
+FREEZE_DROPIN := kde-suspend-freeze-sessions.conf
+FREEZE_UNITS := systemd-suspend systemd-hibernate systemd-hybrid-sleep systemd-suspend-then-hibernate
+
+install-freeze-sessions:
+	@echo "==> Overriding NVIDIA no-freeze drop-in on sleep units..."
+	@for u in $(FREEZE_UNITS); do \
+	    mkdir -p $(SYSTEMD_UNIT_DIR)/$$u.service.d; \
+	    install -m 644 systemd-system/$(FREEZE_DROPIN) \
+	        $(SYSTEMD_UNIT_DIR)/$$u.service.d/; \
+	done
+	systemctl daemon-reload
+	@echo ""
+	@echo "  SYSTEMD_SLEEP_FREEZE_USER_SESSIONS=1 on all sleep units."
+	@echo ""
+
+uninstall-freeze-sessions:
+	@echo "==> Removing session-freeze overrides..."
+	@for u in $(FREEZE_UNITS); do \
+	    rm -f $(SYSTEMD_UNIT_DIR)/$$u.service.d/$(FREEZE_DROPIN); \
+	done
+	systemctl daemon-reload
+	@echo ""
+	@echo "  Session-freeze overrides removed."
+	@echo ""
+
+verify-hibernate-resume:
+	@chmod +x scripts/verify-hibernate-resume.sh
+	@scripts/verify-hibernate-resume.sh
+
+install-hibernate-resume:
+	@chmod +x scripts/verify-hibernate-resume.sh
+	@echo "==> Checking hibernate/resume prerequisites..."
+	-@scripts/verify-hibernate-resume.sh
+	@echo "==> Regenerating initramfs (resume hook)..."
+	mkinitcpio -P
+	@echo ""
+	@echo "  initramfs rebuilt. If verify reported resume_offset mismatch,"
+	@echo "  update /etc/default/grub and run: sudo grub-mkconfig -o /boot/grub/grub.cfg"
+	@echo "  If swap < RAM, expand /swap/swapfile before relying on hibernate."
+	@echo ""
+
+# Convenience: logind + freeze + hibernate resume only (sudo)
+# logind.conf last: reload only (never restart — that kicks Plasma/SDDM)
+install-sleep-fixes: install-freeze-sessions install-hibernate-resume install-logind-conf
+	@echo ""
+	@echo "  Sleep/hibernate fixes installed."
+	@echo "  (No suspend/hibernate during install — if the screen glitched, that was logind restart on an older Makefile.)"
+	@echo ""
+
+# ── IPTSD raw device fix (requires sudo) ─────────────────────────────
+install-iptsd-fix:
+	@echo "==> Installing IPTSD raw touchscreen ignore rule to $(UDEV_DIR)..."
+	install -m 644 udev/51-iptsd-ignore-raw.rules $(UDEV_DIR)/
+	udevadm control --reload
+	udevadm trigger --subsystem-match=input --action=change
+	@echo ""
+	@echo "  IPTSD fix installed. Raw touchscreen hidden from libinput."
+	@echo ""
+
+uninstall-iptsd-fix:
+	@echo "==> Removing IPTSD raw touchscreen ignore rule..."
+	rm -f $(UDEV_DIR)/51-iptsd-ignore-raw.rules
+	udevadm control --reload
+	@echo ""
+	@echo "  IPTSD fix removed."
+	@echo ""
+
 # ── Powerdevil display config (no sudo) ──────────────────────────────
+# NOTE: dim must be disabled with DimDisplayWhenIdle=false, NOT DimDisplayIdleTimeoutSec=0.
+# Timeout 0 means "dim after 0 seconds": powerdevil then re-applies brightness on
+# every input event, each apply triggers a KWin output reconfiguration which warps
+# the pointer to its current position, and during a touch window drag KWin's
+# MoveResizeFilter treats that warp as drag input — the window bounces between
+# the touch point and the stale cursor position (touch drag "튐" bug).
 install-powerdevil-conf:
 	@echo "==> Configuring powerdevil display settings..."
-	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec 0
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayWhenIdle false
 	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key UseProfileSpecificDisplayBrightness false
-	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec 0
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayWhenIdle false
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness false
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec --delete
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec --delete
 	systemctl --user restart plasma-powerdevil
 	@echo ""
-	@echo "  Powerdevil: dim disabled, profile brightness control disabled."
+	@echo "  Powerdevil: dim disabled (DimDisplayWhenIdle=false), profile brightness control disabled."
 	@echo ""
 
 uninstall-powerdevil-conf:
 	@echo "==> Reverting powerdevil display settings..."
-	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec 30
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayWhenIdle true
 	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key UseProfileSpecificDisplayBrightness true
-	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec 30
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayWhenIdle true
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness true
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec --delete
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec --delete
 	systemctl --user restart plasma-powerdevil
 	@echo ""
 	@echo "  Powerdevil: display settings restored to defaults."
 	@echo ""
 
-# ── KWin automatic brightness curve (no sudo) ────────────────────────
+# ── KWin automatic brightness curve (needs sudo for iio-sensor-proxy) ─
 # Curve: [lux@0%, lux@20%, lux@40%, lux@60%, lux@80%, lux@100%]
-BRIGHTNESS_CURVE := [0, 100, 500, 2000, 10000, 50000]
+#
+# Pairs with install-powerdevil-conf: powerdevil dim MUST be disabled via
+# DimDisplayWhenIdle=false or dim and KWin auto-brightness fight each other
+# (and the dim re-apply loop breaks touch window drags — see above).
+# Verified safe together: auto-brightness applies brightness directly and
+# does NOT go through the output-reconfiguration path that warps the cursor.
+#
+# iio-sensor-proxy is stopped during the edit because KWin rewrites
+# kwinoutputconfig.json whenever ambient brightness changes, which would
+# clobber this edit before the next login loads it.
+#
+# Curve semantics (KWin AutoBrightnessCurve::sample): 6 points are the lux
+# values at 0/20/40/60/80/100% brightness, linear in between. Any lux at or
+# below the FIRST point yields 0% — on this panel 0% backlight looks OFF.
+# The first point is negative on purpose: a fully covered sensor (0 lux)
+# then lands mid-segment and gives a ~5% floor instead of a black screen
+# (0 lux → 33.3/133.3 × 20% = 5%).
+#   0 lux → 5%   50 → 12.5%   100 → 20%   300 → 30%   500 → 40%
+#   2000 → 60%   10000 → 80%   50000+ → 100%
+# NOTE: manually changing brightness while auto-brightness is on makes KWin
+# "learn" and rewrite this curve (AutoBrightnessCurve::adjust). Re-run
+# `make install-kwin-brightness-conf` to reset a drifted curve.
+BRIGHTNESS_CURVE := [-33.3, 100, 500, 2000, 10000, 50000]
 
 install-kwin-brightness-conf:
 	@echo "==> Calibrating KWin auto-brightness curve for eDP-1..."
@@ -196,10 +330,13 @@ f='$(HOME)/.config/kwinoutputconfig.json'; \
 data=json.load(open(f)); \
 [disp.update({'autoBrightnessCurve': $(BRIGHTNESS_CURVE), 'automaticBrightness': True}) for item in data if 'data' in item for disp in item['data'] if disp.get('connectorName')=='eDP-1']; \
 json.dump(data, open(f,'w'), indent=4)"
-	qdbus6 org.kde.KWin /KWin reconfigure
-	sudo systemctl start iio-sensor-proxy
 	@echo ""
-	@echo "  eDP-1 curve: 0→0%  100→20%  500→40%  2000→60%  10000→80%  50000→100%"
+	@echo "  eDP-1 curve: 0lux→5%  100→20%  500→40%  2000→60%  10000→80%  50000→100%"
+	@echo "  (first point -33.3 keeps a ~5% floor at 0 lux instead of a black screen)"
+	@echo "  iio-sensor-proxy stopped so KWin cannot overwrite this edit."
+	@echo "  Re-login (or reboot) to load the curve, then re-enable the sensor:"
+	@echo "      sudo systemctl start iio-sensor-proxy"
+	@echo "  (a reboot re-enables it automatically)"
 	@echo ""
 
 uninstall-kwin-brightness-conf:

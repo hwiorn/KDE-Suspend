@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # KDE Suspend - Power-aware auto-suspend daemon
-# Triggers systemctl suspend when AC is unplugged AND lid is closed.
+# Triggers suspend-then-hibernate when AC is unplugged AND lid is closed.
 # Works in both directions:
 #   - AC unplugged while lid already closed → suspend after grace period
 #   - Lid closed while already on battery   → suspend immediately
@@ -33,8 +33,8 @@ is_lid_closed() {
 maybe_suspend() {
     local trigger="$1"
     if ! is_ac_online && is_lid_closed; then
-        log "Suspending ($trigger: AC offline + LID closed)"
-        systemctl suspend
+        log "Suspend-then-hibernate ($trigger: AC offline + LID closed)"
+        systemctl suspend-then-hibernate
     fi
 }
 

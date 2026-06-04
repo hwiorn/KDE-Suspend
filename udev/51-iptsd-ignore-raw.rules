@@ -1,0 +1,8 @@
+# Without this rule, libinput processes both the raw quickspi touchscreen and the
+# IPTSD virtual touchscreen simultaneously, causing drag coordinates to alternate
+# between the initial touch position and the current position.
+# IPTSD reads /dev/hidraw0 directly, so ignoring the kernel input device here
+# has no effect on IPTSD itself.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", \
+    ATTRS{name}=="quickspi-hid 045E:0C7F Touchscreen", \
+    ENV{LIBINPUT_IGNORE_DEVICE}="1"
