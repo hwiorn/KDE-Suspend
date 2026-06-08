@@ -23,6 +23,9 @@ EXCLUDE_PATTERNS=(
     polkit-kde-auth xdg-desktop-portal xdg-desktop-portal-kde xdg-desktop-portal-gtk
     baloo_file baloo_file_ext kwalletd ksmserver krunner
     kscreen_backend discover_notifier
+    # Screen locker greeter — MUST stay responsive on resume to accept the
+    # password; freezing it leaves the lock screen unable to take input.
+    kscreenlocker kscreenlocker_greet kscreenlocker_g kscreenlocker_greet_wrapper
     # PowerDevil — owns brightness/DPMS/battery; must keep running while screen off
     org_kde_powerde org_kde_powerdevil powerdevil
     startplasma plasma-browser-int
