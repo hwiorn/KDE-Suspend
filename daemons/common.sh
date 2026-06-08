@@ -64,6 +64,26 @@ is_excluded() {
     return 1
 }
 
+# True if PID is in the foreground process group of its controlling terminal.
+# Stopping such a process (a raw-mode TUI like claude/vim/less) corrupts the
+# pty termios and breaks keyboard input after resume, so we never pause it.
+# Background terminal jobs (e.g. `cargo build &`) have pgrp != tpgid and are
+# still eligible for pausing.
+is_terminal_foreground() {
+    local pid=$1
+    local stat rest
+    stat=$(cat "/proc/$pid/stat" 2>/dev/null) || return 1
+    # Drop "pid (comm) " prefix; comm may contain spaces/parens, so split on
+    # the last ") ". Remaining fields start at state(3): pgrp is index 2,
+    # tty_nr index 4, tpgid index 5 (0-based into the rest array).
+    rest="${stat##*) }"
+    local arr
+    read -ra arr <<< "$rest"
+    local pgrp="${arr[2]}" tty_nr="${arr[4]}" tpgid="${arr[5]}"
+    [[ "$tty_nr" == "0" || -z "$tpgid" ]] && return 1   # no controlling tty
+    [[ "$pgrp" == "$tpgid" ]]
+}
+
 get_process_tree() {
     local pid=$1
     echo "$pid"
@@ -334,6 +354,10 @@ suspend_all_user_processes() {
         if is_playing_media "$pid" "$audio_pids"; then
             continue
         fi
+
+        # Never pause a terminal's foreground process group (interactive TUIs);
+        # stopping them corrupts the pty and breaks key input on resume.
+        is_terminal_foreground "$pid" && continue
 
         # Only pause if not already stopped
         local st
