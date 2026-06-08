@@ -278,9 +278,14 @@ install-powerdevil-conf:
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness false
 	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec --delete
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec --delete
+	@echo "==> Disabling powerdevil auto-suspend (kde-suspend daemon owns sleep policy)..."
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "SuspendAndShutdown" --key AutoSuspendAction 0
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "SuspendAndShutdown" --key AutoSuspendAction 0
+	kwriteconfig6 --file powerdevilrc --group "LowBattery" --group "SuspendAndShutdown" --key AutoSuspendAction 0
 	systemctl --user restart plasma-powerdevil
 	@echo ""
-	@echo "  Powerdevil: dim disabled (DimDisplayWhenIdle=false), profile brightness control disabled."
+	@echo "  Powerdevil: dim disabled, profile brightness disabled, auto-suspend OFF."
+	@echo "  (kde-suspend power-suspend.sh handles idle/lid/AC-unplug → suspend-then-hibernate)"
 	@echo ""
 
 uninstall-powerdevil-conf:
@@ -291,6 +296,10 @@ uninstall-powerdevil-conf:
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key UseProfileSpecificDisplayBrightness true
 	kwriteconfig6 --file powerdevilrc --group "AC" --group "Display" --key DimDisplayIdleTimeoutSec --delete
 	kwriteconfig6 --file powerdevilrc --group "Battery" --group "Display" --key DimDisplayIdleTimeoutSec --delete
+	@echo "==> Restoring powerdevil auto-suspend to defaults..."
+	kwriteconfig6 --file powerdevilrc --group "AC" --group "SuspendAndShutdown" --key AutoSuspendAction --delete
+	kwriteconfig6 --file powerdevilrc --group "Battery" --group "SuspendAndShutdown" --key AutoSuspendAction --delete
+	kwriteconfig6 --file powerdevilrc --group "LowBattery" --group "SuspendAndShutdown" --key AutoSuspendAction --delete
 	systemctl --user restart plasma-powerdevil
 	@echo ""
 	@echo "  Powerdevil: display settings restored to defaults."

@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # KDE Suspend - Power-aware auto-suspend daemon
-# Triggers suspend-then-hibernate when AC is unplugged AND lid is closed.
-# Works in both directions:
+# Triggers suspend-then-hibernate on battery. Three entry points:
 #   - AC unplugged while lid already closed → suspend after grace period
 #   - Lid closed while already on battery   → suspend immediately
+#   - Idle on battery (screen DPMS-off, lid open) → suspend after IDLE_GRACE
+# systemd suspend-then-hibernate owns the RTC timer: it arms the hibernate
+# alarm on suspend and auto-cancels it if the user wakes early. We never
+# touch the RTC directly.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
-AC_GRACE="${KDE_SUSPEND_AC_GRACE:-10}"   # seconds to wait after AC unplug
+AC_GRACE="${KDE_SUSPEND_AC_GRACE:-10}"      # seconds to wait after AC unplug
+IDLE_GRACE="${KDE_SUSPEND_IDLE_GRACE:-60}"  # seconds screen must stay DPMS-off (on battery) before idle-suspend
 
 find_ac_online_file() {
     for ps in /sys/class/power_supply/*/; do
@@ -62,8 +66,9 @@ cleanup() {
 }
 trap cleanup SIGTERM SIGINT
 
-# Main loop: poll AC state, act on unplug transitions
+# Main loop: poll AC state (unplug transitions) + idle screen-off on battery
 last_ac=$(cat "$AC_FILE" 2>/dev/null || echo 1)
+screen_off_since=0   # epoch when DPMS-off began on battery; 0 = screen on / N/A
 
 while true; do
     current_ac=$(cat "$AC_FILE" 2>/dev/null || echo 1)
@@ -79,7 +84,25 @@ while true; do
             log "AC re-connected during grace period, skipping suspend"
         fi
     fi
-
     last_ac="$current_ac"
+
+    # Idle-suspend: on battery, screen DPMS-off (idle blank), lid open, no
+    # external display. After IDLE_GRACE of continuous screen-off → STH.
+    # Any user activity turns the screen back on, which resets the timer
+    # (no RTC has been armed yet, so nothing to cancel). Once suspended,
+    # systemd handles the 30-min hibernate timer and its cancellation.
+    if ! is_ac_online && is_dpms_off && ! is_lid_closed && ! has_external_display; then
+        now=$(date +%s)
+        if (( screen_off_since == 0 )); then
+            screen_off_since=$now
+        elif (( now - screen_off_since >= IDLE_GRACE )); then
+            log "Suspend-then-hibernate (idle: battery + screen off >= ${IDLE_GRACE}s)"
+            systemctl suspend-then-hibernate
+            screen_off_since=0   # reset after resume
+        fi
+    else
+        screen_off_since=0
+    fi
+
     sleep "$POLL_INTERVAL"
 done

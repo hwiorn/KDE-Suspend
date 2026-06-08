@@ -23,6 +23,8 @@ EXCLUDE_PATTERNS=(
     polkit-kde-auth xdg-desktop-portal xdg-desktop-portal-kde xdg-desktop-portal-gtk
     baloo_file baloo_file_ext kwalletd ksmserver krunner
     kscreen_backend discover_notifier
+    # PowerDevil — owns brightness/DPMS/battery; must keep running while screen off
+    org_kde_powerde org_kde_powerdevil powerdevil
     startplasma plasma-browser-int
     # Session / system
     systemd dbus-daemon dbus-broker
@@ -155,6 +157,45 @@ has_external_display() {
     (( count > 1 ))
 }
 
+# --- Battery / power source detection (shared) ---
+find_ac_online_file() {
+    for ps in /sys/class/power_supply/*/; do
+        [[ "$(cat "${ps}type" 2>/dev/null)" == "Mains" ]] && echo "${ps}online" && return
+    done
+}
+
+is_on_battery() {
+    local f
+    f=$(find_ac_online_file)
+    [[ -n "$f" && "$(cat "$f" 2>/dev/null)" != "1" ]]
+}
+
+# DPMS screen state: true if the main built-in panel (eDP/LVDS/DSI) is Off.
+# Covers both common sysfs layouts:
+#   /sys/class/drm/card1-eDP-1/dpms   (flattened, this system)
+#   /sys/class/drm/card0/card0-eDP-1/dpms
+# Only the internal laptop panel matters for "screen off" intent.
+is_dpms_off() {
+    local f state
+    # Direct under /sys/class/drm (common on some laptops incl. this Surface)
+    for f in /sys/class/drm/card*-eDP-*/dpms \
+             /sys/class/drm/card*-LVDS-*/dpms \
+             /sys/class/drm/card*-DSI-*/dpms; do
+        [[ -f "$f" ]] || continue
+        state=$(cat "$f" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+        [[ "$state" == "off" ]] && return 0
+    done
+    # Under per-card subdir
+    for f in /sys/class/drm/card*/card*-eDP-*/dpms \
+             /sys/class/drm/card*/card*-LVDS-*/dpms \
+             /sys/class/drm/card*/card*-DSI-*/dpms; do
+        [[ -f "$f" ]] || continue
+        state=$(cat "$f" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+        [[ "$state" == "off" ]] && return 0
+    done
+    return 1
+}
+
 # 해당 PID의 창이 화면에 보이는지 (최소화/다른 데스크탑/가려짐 판별)
 # 판별 순서: minimized → 다른 가상 데스크탑 → active 창에 완전히 가려짐 → 보임
 has_visible_window() {
@@ -266,6 +307,38 @@ resume_all() {
     done < "$state_file"
     : > "$state_file"
     ((count > 0)) && log "CONT  all ($count processes from $state_file)"
+}
+
+# --- Broad user process pause (for high-CPU background work: cargo, node, make, python, etc.) ---
+# Scans all processes of the current user. This catches CLI/background jobs that have no window.
+# Skips excluded patterns (terminals, shells, core daemons, media).
+# Call this in addition to the window-based logic for complete coverage.
+suspend_all_user_processes() {
+    local state_file=$1
+    local audio_pids="${2:-$(get_audio_pids)}"
+    local uid
+    uid=$(id -u)
+
+    local stopped=0
+    for pid in $(pgrep -u "$uid" 2>/dev/null); do
+        is_excluded "$pid" && continue
+
+        # Extra safety: never pause our own daemons
+        local comm
+        comm=$(cat "/proc/$pid/comm" 2>/dev/null || echo "")
+        [[ "$comm" == *kde-suspend* || "$comm" == *lid-suspend* || "$comm" == *focus-suspend* ]] && continue
+
+        if is_playing_media "$pid" "$audio_pids"; then
+            continue
+        fi
+
+        # Only pause if not already stopped
+        local st
+        st=$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null || echo "")
+        [[ "$st" == "T" ]] && continue
+
+        suspend_tree "$pid" "$state_file" 2>/dev/null || true
+    done
 }
 
 # --- WiFi helpers ---

@@ -1,7 +1,7 @@
 # kde-suspend
 
-KDE Plasma (Surface/Wayland) 환경에서 비활성 GUI 앱 자동 suspend,
-전원 연동, 절전 프로파일 자동 전환을 담당하는 데몬 모음.
+KDE Plasma (Surface/Wayland) 환경에서 LID 닫힘 / 파워키 화면 끄기 시 고부하 백그라운드 작업(Cargo, Node, 빌드 등) 자동 정지 + GUI 앱 suspend,
+전원 연동, 절전 프로파일 자동 전환을 담당하는 데몬 모음. (AC/배터리 모두 지원)
 
 ## 빠른 설치 (권장 전체 설치)
 
@@ -35,7 +35,7 @@ sudo make uninstall-profile-sync
 
 | 데몬 | 역할 |
 |------|------|
-| `kde-lid-suspend` | LID 닫힘 → 비-KDE GUI 프로세스 전체 SIGSTOP, LID 열림 → SIGCONT |
+| `kde-lid-suspend` | LID 닫힘 또는 파워키/유휴 화면 끄기(DPMS) → 고성능 CPU 작업 정지 (GUI 앱 + cargo build, node, make, python 등 모든 백그라운드). AC/배터리 모두 동작. LID 열림 또는 화면 켜짐 시 복원. |
 | `kde-focus-suspend` | 포커스 잃은 앱 → grace period 후 SIGSTOP, 포커스 복귀 → 즉시 SIGCONT |
 | `kde-power-suspend` | AC 언플러그 + LID 닫힘 → `systemctl suspend` 자동 호출 |
 
