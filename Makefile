@@ -20,6 +20,7 @@ SYSTEMD_UNIT_DIR := /etc/systemd/system
         install-powerdevil-conf uninstall-powerdevil-conf \
         install-kwin-brightness-conf uninstall-kwin-brightness-conf \
         install-iptsd-fix uninstall-iptsd-fix \
+        install-ipts-resume uninstall-ipts-resume \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -50,10 +51,11 @@ uninstall:
 
 # ── System-only targets (called via sudo internally) ─────────────────
 install-system: install-hooks install-profile install-profile-sync install-hibernate-conf \
-    install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix
+    install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix \
+    install-ipts-resume
 
 uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
-    uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix
+    uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps install-powerdevil-conf install-kwin-brightness-conf
@@ -89,9 +91,10 @@ uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-c
 # ── System sleep hooks (requires sudo) ───────────────────────────────
 install-hooks:
 	@echo "==> Installing system sleep hooks to $(SLEEP_HOOK_DIR)..."
-	install -m 755 hooks/suspend_and_hibernate_fix.sh        $(SLEEP_HOOK_DIR)/
 	install -m 755 hooks/kde-suspend-network.sh              $(SLEEP_HOOK_DIR)/
 	install -m 755 hooks/kde-suspend-hibernate-guard.sh      $(SLEEP_HOOK_DIR)/
+	@echo "==> Removing obsolete module-reload touch hook (superseded by kde-suspend-ipts-resume.service)..."
+	rm -f $(SLEEP_HOOK_DIR)/suspend_and_hibernate_fix.sh
 	@echo ""
 	@echo "  System sleep hooks installed."
 	@echo ""
@@ -103,6 +106,36 @@ uninstall-hooks:
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-hibernate-guard.sh
 	@echo ""
 	@echo "  System sleep hooks removed."
+	@echo ""
+
+# ── Touchscreen resume recovery (requires sudo) ──────────────────────
+# Single owner of post-resume Surface touchscreen recovery (PCI remove/rescan).
+# Absorbs and replaces the standalone /usr/bin/ipts-reload.sh + ipts-resume.service,
+# which previously raced the module-reload hook over the same device.
+install-ipts-resume:
+	@echo "==> Installing touchscreen resume recovery to $(SYS_LIB_DIR)..."
+	mkdir -p $(SYS_LIB_DIR)
+	install -m 755 daemons/ipts-resume.sh $(SYS_LIB_DIR)/
+	install -m 644 systemd-system/kde-suspend-ipts-resume.service $(SYSTEMD_UNIT_DIR)/
+	@echo "==> Removing conflicting standalone ipts-reload (if present)..."
+	-systemctl disable --now ipts-resume.service 2>/dev/null || true
+	rm -f $(SYSTEMD_UNIT_DIR)/ipts-resume.service
+	rm -f /usr/bin/ipts-reload.sh
+	systemctl daemon-reload
+	systemctl enable kde-suspend-ipts-resume.service
+	@echo ""
+	@echo "  Touchscreen resume recovery installed (single mechanism)."
+	@echo "  Conflicting standalone ipts-reload.sh/ipts-resume.service removed."
+	@echo ""
+
+uninstall-ipts-resume:
+	@echo "==> Removing touchscreen resume recovery..."
+	-systemctl disable --now kde-suspend-ipts-resume.service 2>/dev/null || true
+	rm -f $(SYSTEMD_UNIT_DIR)/kde-suspend-ipts-resume.service
+	rm -f $(SYS_LIB_DIR)/ipts-resume.sh
+	systemctl daemon-reload
+	@echo ""
+	@echo "  Touchscreen resume recovery removed."
 	@echo ""
 
 # ── AC profile auto-switch (requires sudo) ───────────────────────────
@@ -159,7 +192,7 @@ install-hibernate-conf:
 	printf '[Sleep]\nHibernateDelaySec=30min\nHibernateOnACPower=no\n' \
 	    > $(SLEEP_CONF_DIR)/kde-suspend-hibernate.conf
 	@echo ""
-	@echo "  Hibernate config installed. (30min delay, AC: no hibernate)"
+	@echo "  Hibernate config installed. (30min delay, AC: no hibernate, default S4 mode)"
 	@echo ""
 
 uninstall-hibernate-conf:
