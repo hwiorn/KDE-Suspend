@@ -41,6 +41,21 @@ else
     fail "mkinitcpio missing resume hook — add 'resume' before filesystems in HOOKS, run mkinitcpio -P"
 fi
 
+# suspend-then-hibernate auto-transition: on Intel/s2idle (incl. Surface Pro 10)
+# the legacy CMOS RTC alarm wakes the system at HibernateDelaySec but does NOT
+# report the wake source, so systemd treats the timer wake as an external/user
+# wake and resumes instead of hibernating (battery then drains in s2idle).
+# rtc_cmos.use_acpi_alarm=1 makes the RTC use the ACPI alarm, which reports the
+# wake correctly so STH actually hibernates after the delay.
+acpi_alarm=$(cat /sys/module/rtc_cmos/parameters/use_acpi_alarm 2>/dev/null)
+if [[ "$cmdline" == *rtc_cmos.use_acpi_alarm=1* || "$acpi_alarm" == "Y" ]]; then
+    pass "rtc_cmos.use_acpi_alarm enabled (STH wakes->hibernate works)"
+else
+    fail "rtc_cmos.use_acpi_alarm not set — suspend-then-hibernate will wake at the"
+    echo "      delay but NOT hibernate (battery drains). Add rtc_cmos.use_acpi_alarm=1"
+    echo "      to /etc/kernel/cmdline, then: sudo mkinitcpio -P && reboot"
+fi
+
 swap_path=$(swapon --noheadings --raw 2>/dev/null | awk '{print $1; exit}')
 if [[ -n "$swap_path" && -f "$swap_path" && -n "${cmd_offset:-}" ]]; then
     fstype=$(findmnt -no FSTYPE -T "$swap_path" 2>/dev/null || true)
