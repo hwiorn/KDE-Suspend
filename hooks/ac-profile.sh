@@ -32,6 +32,18 @@ set_platform_profile() {
     [[ -w "$PLATFORM_PROFILE" ]] && echo "$1" > "$PLATFORM_PROFILE"
 }
 
+set_governor() {
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [[ -w "$f" ]] && echo "$1" > "$f"
+    done
+}
+
+# intel_pstate active mode only exposes performance|powersave. Anything but the
+# "performance" profile must use powersave, otherwise the kernel ignores EPP.
+governor_for() {
+    [[ "$1" == "performance" ]] && echo performance || echo powersave
+}
+
 set_epp() {
     for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
         [[ -w "$f" ]] && echo "$1" > "$f"
@@ -57,27 +69,33 @@ fi
 
 case "${online:-1}" in
     1)
+        gov=$(governor_for "$PROFILE_AC")
         if is_lid_closed; then
-            log "AC (lid closed) → profile=$PROFILE_AC epp=$EPP_AC max_perf=${MAX_PERF_LID_AC}%"
+            log "AC (lid closed) → profile=$PROFILE_AC gov=$gov epp=$EPP_AC max_perf=${MAX_PERF_LID_AC}%"
             set_platform_profile "$PROFILE_AC"
+            set_governor "$gov"
             set_epp "$EPP_AC"
             set_max_perf "$MAX_PERF_LID_AC"
         else
-            log "AC → profile=$PROFILE_AC epp=$EPP_AC max_perf=${MAX_PERF_AC}%"
+            log "AC → profile=$PROFILE_AC gov=$gov epp=$EPP_AC max_perf=${MAX_PERF_AC}%"
             set_platform_profile "$PROFILE_AC"
+            set_governor "$gov"
             set_epp "$EPP_AC"
             set_max_perf "$MAX_PERF_AC"
         fi
         ;;
     0)
+        gov=$(governor_for "$PROFILE_BAT")
         if is_lid_closed; then
-            log "Battery (lid closed) → profile=$PROFILE_BAT epp=$EPP_BAT max_perf=${MAX_PERF_LID_BAT}%"
+            log "Battery (lid closed) → profile=$PROFILE_BAT gov=$gov epp=$EPP_BAT max_perf=${MAX_PERF_LID_BAT}%"
             set_platform_profile "$PROFILE_BAT"
+            set_governor "$gov"
             set_epp "$EPP_BAT"
             set_max_perf "$MAX_PERF_LID_BAT"
         else
-            log "Battery → profile=$PROFILE_BAT epp=$EPP_BAT max_perf=${MAX_PERF_BAT}%"
+            log "Battery → profile=$PROFILE_BAT gov=$gov epp=$EPP_BAT max_perf=${MAX_PERF_BAT}%"
             set_platform_profile "$PROFILE_BAT"
+            set_governor "$gov"
             set_epp "$EPP_BAT"
             set_max_perf "$MAX_PERF_BAT"
         fi

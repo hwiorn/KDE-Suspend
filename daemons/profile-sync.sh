@@ -18,6 +18,16 @@ declare -A EPP_MAP=(
     ["low-power"]="${SYNC_EPP_LOW_POWER:-balance_power}"
 )
 
+# Profile → scaling_governor mapping (intel_pstate active mode: performance|powersave).
+# IMPORTANT: with governor=performance the kernel ignores EPP entirely, so every
+# profile except "performance" must use powersave for EPP-based saving to apply.
+declare -A GOV_MAP=(
+    ["performance"]="${SYNC_GOV_PERFORMANCE:-performance}"
+    ["balanced-performance"]="${SYNC_GOV_BALANCED_PERF:-powersave}"
+    ["balanced"]="${SYNC_GOV_BALANCED:-powersave}"
+    ["low-power"]="${SYNC_GOV_LOW_POWER:-powersave}"
+)
+
 # Profile → intel_pstate max_perf_pct mapping
 # low-power has separate AC / battery values
 declare -A MAX_PERF_MAP=(
@@ -47,6 +57,13 @@ is_lid_closed() {
 
 log() { logger -t "kde-suspend-profile-sync" "$1"; }
 
+set_governor() {
+    local gov=$1
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        [[ -w "$f" ]] && echo "$gov" > "$f"
+    done
+}
+
 set_epp() {
     local epp=$1
     for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
@@ -63,6 +80,7 @@ set_max_perf() {
 apply_for_profile() {
     local profile=$1
     local epp="${EPP_MAP[$profile]}"
+    local gov="${GOV_MAP[$profile]}"
     local max_perf lid_note=""
 
     if is_lid_closed; then
@@ -76,12 +94,14 @@ apply_for_profile() {
         max_perf="${MAX_PERF_MAP[$profile]}"
     fi
 
-    if [[ -z "$epp" || -z "$max_perf" ]]; then
+    if [[ -z "$epp" || -z "$gov" || -z "$max_perf" ]]; then
         log "Unknown profile '$profile', skipping"
         return
     fi
 
-    log "Profile → $profile${lid_note} (epp=$epp, max_perf=${max_perf}%)"
+    log "Profile → $profile${lid_note} (gov=$gov, epp=$epp, max_perf=${max_perf}%)"
+    # Governor first: under governor=performance the kernel rejects EPP writes.
+    set_governor "$gov"
     set_epp "$epp"
     set_max_perf "$max_perf"
 }
