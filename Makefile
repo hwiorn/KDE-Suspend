@@ -113,25 +113,28 @@ uninstall-hooks:
 # Absorbs and replaces the standalone /usr/bin/ipts-reload.sh + ipts-resume.service,
 # which previously raced the module-reload hook over the same device.
 install-ipts-resume:
-	@echo "==> Installing touchscreen resume recovery to $(SYS_LIB_DIR)..."
+	@echo "==> Installing touchscreen resume recovery..."
 	mkdir -p $(SYS_LIB_DIR)
 	install -m 755 daemons/ipts-resume.sh $(SYS_LIB_DIR)/
-	install -m 644 systemd-system/kde-suspend-ipts-resume.service $(SYSTEMD_UNIT_DIR)/
-	@echo "==> Removing conflicting standalone ipts-reload (if present)..."
+	install -m 755 hooks/kde-suspend-ipts-resume.sh $(SLEEP_HOOK_DIR)/
+	@echo "==> Removing conflicting/obsolete touch-recovery mechanisms..."
 	-systemctl disable --now ipts-resume.service 2>/dev/null || true
+	-systemctl disable --now kde-suspend-ipts-resume.service 2>/dev/null || true
 	rm -f $(SYSTEMD_UNIT_DIR)/ipts-resume.service
+	rm -f $(SYSTEMD_UNIT_DIR)/kde-suspend-ipts-resume.service
 	rm -f /usr/bin/ipts-reload.sh
 	systemctl daemon-reload
-	systemctl enable kde-suspend-ipts-resume.service
 	@echo ""
-	@echo "  Touchscreen resume recovery installed (single mechanism)."
-	@echo "  Conflicting standalone ipts-reload.sh/ipts-resume.service removed."
+	@echo "  Touchscreen recovery installed: fires from system-sleep 'post'"
+	@echo "  hook the instant we resume (no ~10s wait for broken auto-resume)."
+	@echo "  Conflicting ipts-reload.sh / *.service mechanisms removed."
 	@echo ""
 
 uninstall-ipts-resume:
 	@echo "==> Removing touchscreen resume recovery..."
 	-systemctl disable --now kde-suspend-ipts-resume.service 2>/dev/null || true
 	rm -f $(SYSTEMD_UNIT_DIR)/kde-suspend-ipts-resume.service
+	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-ipts-resume.sh
 	rm -f $(SYS_LIB_DIR)/ipts-resume.sh
 	systemctl daemon-reload
 	@echo ""
