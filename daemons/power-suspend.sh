@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 AC_GRACE="${KDE_SUSPEND_AC_GRACE:-10}"      # seconds to wait after AC unplug
-IDLE_GRACE="${KDE_SUSPEND_IDLE_GRACE:-60}"  # seconds screen must stay DPMS-off (on battery) before idle-suspend
+IDLE_GRACE="${KDE_SUSPEND_IDLE_GRACE:-300}"  # seconds screen must stay DPMS-off (on battery) before idle-suspend (5 min)
 
 find_ac_online_file() {
     for ps in /sys/class/power_supply/*/; do
