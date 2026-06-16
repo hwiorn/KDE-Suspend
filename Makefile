@@ -192,10 +192,10 @@ uninstall-profile-sync:
 install-hibernate-conf:
 	@echo "==> Installing systemd sleep config to $(SLEEP_CONF_DIR)..."
 	mkdir -p $(SLEEP_CONF_DIR)
-	printf '[Sleep]\nHibernateDelaySec=30min\nHibernateOnACPower=no\n' \
+	printf '[Sleep]\nHibernateDelaySec=1h\nHibernateOnACPower=no\n' \
 	    > $(SLEEP_CONF_DIR)/kde-suspend-hibernate.conf
 	@echo ""
-	@echo "  Hibernate config installed. (30min delay, AC: no hibernate, default S4 mode)"
+	@echo "  Hibernate config installed. (1h delay, AC: no hibernate, default S4 mode)"
 	@echo ""
 
 uninstall-hibernate-conf:
