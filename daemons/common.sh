@@ -23,6 +23,11 @@ EXCLUDE_PATTERNS=(
     polkit-kde-auth xdg-desktop-portal xdg-desktop-portal-kde xdg-desktop-portal-gtk
     baloo_file baloo_file_ext kwalletd ksmserver krunner
     kscreen_backend discover_notifier
+    # Wallet / secret service — freezing it breaks secret retrieval on resume:
+    # kwalletd times out, kwalletmanager crashes, and Wi-Fi can't get its
+    # password (NetworkManager stays at need-auth). ksecretd was NOT covered
+    # by the kwalletd prefix and got frozen.
+    ksecretd kwalletmanager kwalletmanager5 kwallet_pam org_kde_kwalletd
     # Screen locker greeter — MUST stay responsive on resume to accept the
     # password; freezing it leaves the lock screen unable to take input.
     kscreenlocker kscreenlocker_greet kscreenlocker_g kscreenlocker_greet_wrapper
@@ -61,6 +66,14 @@ is_excluded() {
     for pat in "${EXCLUDE_PATTERNS[@]}"; do
         [[ "$comm" == "$pat"* ]] && return 0
     done
+    # Never freeze KDE/Plasma processes. The SIGSTOP sweep targets non-KDE
+    # CPU-heavy apps only; freezing KDE services (ksecretd, kwalletd, kded,
+    # kglobalaccel, the greeter, powerdevil, …) breaks secrets/wallet/Wi-Fi-
+    # password/lock-screen on resume. This namespace rule covers all current
+    # and future KDE binaries so they need not be enumerated one by one.
+    case "$comm" in
+        k[a-z]*|plasma*|plasma-*|org_kde*|org.kde*|kf[0-9]*) return 0 ;;
+    esac
     return 1
 }
 
