@@ -93,6 +93,7 @@ install-hooks:
 	@echo "==> Installing system sleep hooks to $(SLEEP_HOOK_DIR)..."
 	install -m 755 hooks/kde-suspend-network.sh              $(SLEEP_HOOK_DIR)/
 	install -m 755 hooks/kde-suspend-hibernate-guard.sh      $(SLEEP_HOOK_DIR)/
+	install -m 755 hooks/kde-suspend-resume-cont.sh          $(SLEEP_HOOK_DIR)/
 	@echo "==> Removing obsolete module-reload touch hook (superseded by kde-suspend-ipts-resume.service)..."
 	rm -f $(SLEEP_HOOK_DIR)/suspend_and_hibernate_fix.sh
 	@echo ""
@@ -104,6 +105,7 @@ uninstall-hooks:
 	rm -f $(SLEEP_HOOK_DIR)/suspend_and_hibernate_fix.sh
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-network.sh
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-hibernate-guard.sh
+	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-resume-cont.sh
 	@echo ""
 	@echo "  System sleep hooks removed."
 	@echo ""
