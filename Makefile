@@ -19,6 +19,7 @@ SYSTEMD_UNIT_DIR := /etc/systemd/system
         verify-hibernate-resume install-hibernate-resume install-sleep-fixes \
         install-powerdevil-conf uninstall-powerdevil-conf \
         install-kwin-brightness-conf uninstall-kwin-brightness-conf \
+        disable-auto-brightness \
         install-iptsd-fix uninstall-iptsd-fix \
         install-ipts-resume uninstall-ipts-resume \
         enable disable status check-deps resume-all
@@ -58,7 +59,7 @@ uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync unins
     uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume
 
 # ── User daemons + services (no sudo) ────────────────────────────────
-install-user: check-deps install-powerdevil-conf install-kwin-brightness-conf
+install-user: check-deps install-powerdevil-conf disable-auto-brightness
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -404,6 +405,28 @@ json.dump(data, open(f,'w'), indent=4)"
 	@echo ""
 	@echo "  KWin: auto-brightness curve reset, automatic brightness disabled."
 	@echo ""
+
+# Disable KWin "Automatic brightness" (ALS-driven) for ALL outputs. On this
+# panel the ambient light sensor intermittently reads 0 lux and KWin slams the
+# backlight to minimum, so the default install ships with it OFF. KWin stores
+# this in kwinoutputconfig.json (not a KConfig file), so we patch the JSON with
+# jq. iio-sensor-proxy is stopped during the edit so KWin can't clobber it
+# before the next login reloads it. Re-login (or reboot) to fully apply.
+# To re-enable with a calibrated curve instead, run install-kwin-brightness-conf.
+disable-auto-brightness:
+	@echo "==> Disabling KWin automatic (ALS) brightness for all outputs..."
+	-sudo systemctl stop iio-sensor-proxy
+	@f="$(HOME)/.config/kwinoutputconfig.json"; \
+	if [ -f "$$f" ]; then \
+	  tmp=$$(mktemp); \
+	  if jq '(.[].data[]?.automaticBrightness) = false' "$$f" > "$$tmp" && [ -s "$$tmp" ]; then \
+	    cp -f "$$f" "$$f.kde-suspend.bak"; mv "$$tmp" "$$f"; \
+	    echo "  automaticBrightness=false written ($$f, backup .kde-suspend.bak)"; \
+	  else rm -f "$$tmp"; echo "  ERROR: jq patch failed, left $$f untouched" >&2; fi; \
+	else echo "  $$f not found — KDE default applies"; fi
+	-qdbus6 org.kde.KWin /KWin reconfigure
+	-sudo systemctl start iio-sensor-proxy
+	@echo "  Re-login (or reboot) to fully apply."
 
 # ── Helpers ───────────────────────────────────────────────────────────
 enable:
