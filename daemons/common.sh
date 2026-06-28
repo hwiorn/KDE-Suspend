@@ -47,8 +47,16 @@ EXCLUDE_PATTERNS=(
     tmux screen zellij
     # Shells (fallback /proc 스캔 시 안전망)
     bash zsh fish sh dash
+    # Daemon helper children — NEVER freeze. These are spawned by our own
+    # daemons (gdbus = logind D-Bus monitor, sleep = poll/grace timers). They
+    # are never CPU hogs, and freezing one deadlocks the daemon that waits on
+    # it: on 2026-06-27 the screen-off sweep STOPped power-suspend's grace
+    # `sleep` child and the lid `gdbus` monitors, hanging every daemon so the
+    # machine never suspended/hibernated for ~21h. (cgroup check below is the
+    # primary guard; this is defense-in-depth.)
+    gdbus sleep
     # Our own daemons
-    lid-suspend focus-suspend
+    lid-suspend focus-suspend power-suspend
 )
 
 # --- Logging ---
@@ -73,6 +81,22 @@ is_excluded() {
     # and future KDE binaries so they need not be enumerated one by one.
     case "$comm" in
         k[a-z]*|plasma*|plasma-*|org_kde*|org.kde*|kf[0-9]*) return 0 ;;
+    esac
+    return 1
+}
+
+# True if PID belongs to one of the kde-suspend daemon services (the daemon
+# itself or ANY descendant). Helper children run as comm=bash/gdbus/sleep/...,
+# so a comm check misses them — and freezing a daemon's `sleep` or `gdbus`
+# child deadlocks the daemon (it blocks forever on the stopped child), which is
+# exactly what stranded the machine awake for ~21h on 2026-06-27. Matching by
+# systemd cgroup protects the entire service subtree regardless of comm.
+is_own_daemon() {
+    local pid=$1 cg
+    cg=$(cat "/proc/$pid/cgroup" 2>/dev/null) || return 1
+    case "$cg" in
+        *kde-lid-suspend.service*|*kde-focus-suspend.service*|*kde-power-suspend.service*)
+            return 0 ;;
     esac
     return 1
 }
@@ -359,10 +383,11 @@ suspend_all_user_processes() {
     for pid in $(pgrep -u "$uid" 2>/dev/null); do
         is_excluded "$pid" && continue
 
-        # Extra safety: never pause our own daemons
-        local comm
-        comm=$(cat "/proc/$pid/comm" 2>/dev/null || echo "")
-        [[ "$comm" == *kde-suspend* || "$comm" == *lid-suspend* || "$comm" == *focus-suspend* ]] && continue
+        # Never pause our own daemons or any of their helper children (gdbus
+        # monitors, sleep/grace timers). comm of the daemons is "bash" and the
+        # children are "gdbus"/"sleep", so a comm check is unreliable — match by
+        # the systemd service cgroup instead (covers the whole subtree).
+        is_own_daemon "$pid" && continue
 
         if is_playing_media "$pid" "$audio_pids"; then
             continue
