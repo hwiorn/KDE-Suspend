@@ -8,7 +8,13 @@ SLEEP_CONF_DIR := /etc/systemd/sleep.conf.d
 LOGIND_CONF_DIR := /etc/systemd/logind.conf.d
 SYSTEMD_UNIT_DIR := /etc/systemd/system
 
+# System-wide override file sourced by ac-profile.sh and profile-sync.sh.
+KDE_SUSPEND_CONF := /etc/kde-suspend.conf
+# Battery CPU cap (intel_pstate max_perf_pct). Override: make install MAX_PERF_BAT=50
+MAX_PERF_BAT ?= 40
+
 .PHONY: install uninstall install-user uninstall-user \
+        install-conf uninstall-conf \
         install-system uninstall-system \
         install-hooks uninstall-hooks \
         install-profile uninstall-profile \
@@ -51,11 +57,11 @@ uninstall:
 	@echo ""
 
 # ── System-only targets (called via sudo internally) ─────────────────
-install-system: install-hooks install-profile install-profile-sync install-hibernate-conf \
+install-system: install-conf install-hooks install-profile install-profile-sync install-hibernate-conf \
     install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix \
     install-ipts-resume
 
-uninstall-system: uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
+uninstall-system: uninstall-conf uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
     uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume
 
 # ── User daemons + services (no sudo) ────────────────────────────────
@@ -170,6 +176,33 @@ uninstall-profile:
 	udevadm control --reload
 	@echo ""
 	@echo "  AC profile switcher removed."
+	@echo ""
+
+# ── Override config (requires sudo) ──────────────────────────────────
+# Writes CPU/power overrides to /etc/kde-suspend.conf idempotently (preserves
+# any other keys the user added). ac-profile.sh applies them on the next udev
+# power trigger (done by install-profile) and profile-sync.sh on restart (done
+# by install-profile-sync), so a full `make install` makes them take effect.
+install-conf:
+	@echo "==> Writing CPU/power overrides to $(KDE_SUSPEND_CONF)..."
+	@touch $(KDE_SUSPEND_CONF)
+	@grep -q '^# kde-suspend overrides' $(KDE_SUSPEND_CONF) || \
+	    sed -i '1i # kde-suspend overrides' $(KDE_SUSPEND_CONF)
+	@for kv in "MAX_PERF_BAT=$(MAX_PERF_BAT)" "SYNC_MAX_PERF_LOW_POWER_BAT=$(MAX_PERF_BAT)"; do \
+	    k=$${kv%%=*}; \
+	    if grep -q "^$$k=" $(KDE_SUSPEND_CONF); then \
+	        sed -i "s|^$$k=.*|$$kv|" $(KDE_SUSPEND_CONF); \
+	    else echo "$$kv" >> $(KDE_SUSPEND_CONF); fi; \
+	done
+	@echo "  $(KDE_SUSPEND_CONF) (battery CPU cap = $(MAX_PERF_BAT)%):"
+	@sed 's/^/    /' $(KDE_SUSPEND_CONF)
+	@echo ""
+
+uninstall-conf:
+	@echo "==> Removing CPU/power overrides from $(KDE_SUSPEND_CONF)..."
+	-@[ -f $(KDE_SUSPEND_CONF) ] && \
+	    sed -i '/^MAX_PERF_BAT=/d; /^SYNC_MAX_PERF_LOW_POWER_BAT=/d' $(KDE_SUSPEND_CONF) || true
+	@echo "  (other keys, if any, left intact)"
 	@echo ""
 
 # ── Profile sync daemon (requires sudo) ──────────────────────────────
