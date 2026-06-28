@@ -65,26 +65,31 @@ install-user: check-deps install-powerdevil-conf install-kwin-brightness-conf
 	install -m 755 daemons/lid-suspend.sh     $(LIB_DIR)/
 	install -m 755 daemons/focus-suspend.sh   $(LIB_DIR)/
 	install -m 755 daemons/power-suspend.sh   $(LIB_DIR)/
+	install -m 755 daemons/refresh-sync.sh    $(LIB_DIR)/
 	@echo "==> Installing systemd user services..."
 	mkdir -p $(SYSTEMD_DIR)
 	cp systemd/kde-lid-suspend.service     $(SYSTEMD_DIR)/
 	cp systemd/kde-focus-suspend.service   $(SYSTEMD_DIR)/
 	cp systemd/kde-power-suspend.service   $(SYSTEMD_DIR)/
+	cp systemd/kde-refresh-sync.service    $(SYSTEMD_DIR)/
 	systemctl --user daemon-reload
 	@echo "==> Enabling & starting user services..."
 	systemctl --user enable --now kde-lid-suspend.service
 	systemctl --user enable --now kde-focus-suspend.service
 	systemctl --user enable --now kde-power-suspend.service
+	systemctl --user enable --now kde-refresh-sync.service
 
 uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-conf
 	@echo "==> Stopping & disabling user services..."
 	-systemctl --user disable --now kde-lid-suspend.service   2>/dev/null
 	-systemctl --user disable --now kde-focus-suspend.service 2>/dev/null
 	-systemctl --user disable --now kde-power-suspend.service 2>/dev/null
+	-systemctl --user disable --now kde-refresh-sync.service  2>/dev/null
 	@echo "==> Removing files..."
 	rm -f  $(SYSTEMD_DIR)/kde-lid-suspend.service
 	rm -f  $(SYSTEMD_DIR)/kde-focus-suspend.service
 	rm -f  $(SYSTEMD_DIR)/kde-power-suspend.service
+	rm -f  $(SYSTEMD_DIR)/kde-refresh-sync.service
 	rm -rf $(LIB_DIR)
 	systemctl --user daemon-reload
 

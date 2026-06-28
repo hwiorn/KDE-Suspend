@@ -1,0 +1,13 @@
+[Unit]
+Description=KDE Suspend - Switch display refresh rate on AC/battery
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/lib/kde-suspend/refresh-sync.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
