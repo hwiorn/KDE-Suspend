@@ -180,7 +180,8 @@ install-profile-sync:
 	@echo "==> Installing system service..."
 	install -m 644 systemd-system/kde-suspend-profile-sync.service /etc/systemd/system/
 	systemctl daemon-reload
-	systemctl enable --now kde-suspend-profile-sync.service
+	systemctl enable kde-suspend-profile-sync.service
+	systemctl restart kde-suspend-profile-sync.service
 	@echo ""
 	@echo "  Profile sync installed. Win+B changes now apply EPP + max_perf_pct."
 	@echo "  Tune mappings in /etc/kde-suspend.conf"
@@ -473,6 +474,8 @@ check-deps:
 	command -v systemctl   >/dev/null || { echo "MISSING: systemctl (systemd)";              ok=false; }; \
 	command -v udevadm     >/dev/null || { echo "MISSING: udevadm (systemd)";                ok=false; }; \
 	command -v iptsd-systemd >/dev/null || { echo "MISSING: iptsd-systemd (iptsd)";          ok=false; }; \
+	command -v jq          >/dev/null || { echo "MISSING: jq";                               ok=false; }; \
+	command -v kscreen-doctor >/dev/null || { echo "MISSING: kscreen-doctor (libkscreen)";   ok=false; }; \
 	if ! command -v kdotool >/dev/null && ! command -v xdotool >/dev/null && ! command -v wmctrl >/dev/null; then \
 		echo "WARNING: kdotool/xdotool/wmctrl not found — falling back to /proc scan (less accurate)"; \
 	fi; \
