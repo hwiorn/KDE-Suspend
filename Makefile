@@ -25,13 +25,15 @@ XPP_MASS       ?= 5
 XPP_DRAG       ?= 0.5
 XPP_BUFFER     ?= 12
 
-# Touch tuning (iptsd). NeutralValue = heatmap noise floor: lower catches
-# lighter/briefer "flick" contacts (fewer missed), higher rejects ghosts.
-# Device default is 10; we ship 6. IPTSD_CALIB selects the shipped contact-size
+# Touch tuning (iptsd). NeutralValue + ActivationThreshold = detection floor:
+# lower catches lighter/smaller/briefer contacts (fewer missed taps & flicks),
+# higher rejects ghosts. Device default is 10/20; we ship 5/14 (measured 20/20
+# small-tap detection, 0 ghosts). IPTSD_CALIB selects the shipped contact-size
 # calibration slack: 0mm (strict) / 2mm (medium, default) / 10mm (loose).
-# Override: make install IPTSD_NEUTRAL=8 IPTSD_CALIB=10mm
-IPTSD_NEUTRAL ?= 6
-IPTSD_CALIB   ?= 2mm
+# Override: make install IPTSD_NEUTRAL=6 IPTSD_ACTIVATION=16 IPTSD_CALIB=10mm
+IPTSD_NEUTRAL     ?= 5
+IPTSD_ACTIVATION  ?= 14
+IPTSD_CALIB       ?= 2mm
 
 .PHONY: install uninstall install-user uninstall-user \
         install-conf uninstall-conf \
@@ -404,11 +406,11 @@ uninstall-iptsd-calib:
 # NeutralValue drop-in: lower catches lighter/briefer flick contacts.
 install-iptsd-sensitivity:
 	@chmod +x scripts/iptsd-sensitivity.sh
-	@echo "==> Setting iptsd touch NeutralValue = $(IPTSD_NEUTRAL)..."
-	scripts/iptsd-sensitivity.sh $(IPTSD_NEUTRAL)
+	@echo "==> Setting iptsd touch floor Neutral=$(IPTSD_NEUTRAL) Activation=$(IPTSD_ACTIVATION)..."
+	scripts/iptsd-sensitivity.sh $(IPTSD_NEUTRAL) $(IPTSD_ACTIVATION)
 	@echo ""
-	@echo "  Touch sensitivity NeutralValue=$(IPTSD_NEUTRAL) (lower=more sensitive)."
-	@echo "  Retune: make install-iptsd-sensitivity IPTSD_NEUTRAL=8"
+	@echo "  Touch sensitivity Neutral=$(IPTSD_NEUTRAL)/Activation=$(IPTSD_ACTIVATION) (lower=more sensitive)."
+	@echo "  Retune if ghost touches appear: make install-iptsd-sensitivity IPTSD_NEUTRAL=6 IPTSD_ACTIVATION=16"
 	@echo ""
 
 uninstall-iptsd-sensitivity:
