@@ -6,3 +6,13 @@
 ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", \
     ATTRS{name}=="quickspi-hid 045E:0C7F Touchscreen", \
     ENV{LIBINPUT_IGNORE_DEVICE}="1"
+
+# Same problem for the pen: the raw quickspi Stylus and the IPTSD virtual Stylus
+# are BOTH processed by libinput, so their coordinates alternate. During a stroke
+# this shows as choppy/jagged lines, and a stray event from one device as the pen
+# leaves proximity produces the classic "hook" at the end of a stroke. Ignore the
+# raw kernel stylus so only the IPTSD-processed (calibrated, palm-rejected) stylus
+# reaches the compositor. Covers the pen tool and its eraser (same input device).
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", \
+    ATTRS{name}=="quickspi-hid 045E:0C7F Stylus", \
+    ENV{LIBINPUT_IGNORE_DEVICE}="1"

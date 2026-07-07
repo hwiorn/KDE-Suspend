@@ -13,6 +13,26 @@ KDE_SUSPEND_CONF := /etc/kde-suspend.conf
 # Battery CPU cap (intel_pstate max_perf_pct). Override: make install MAX_PERF_BAT=50
 MAX_PERF_BAT ?= 40
 
+# XournalPP input stabilizer preset. The Surface pen reports at a fixed ~66Hz
+# (15ms/frame from the THC controller — not raisable from userspace), which
+# makes curves choppy and leaves a "hook" at stroke end. We smooth downstream.
+#   inertia  = default; best for handwriting + curves, no perceptible lag
+#   averaging= very smooth curves but laggy (poor for text)
+#   off      = disable
+# Override: make install XPP_STABILIZER=averaging   (or XPP_MASS=6 XPP_DRAG=0.4)
+XPP_STABILIZER ?= inertia
+XPP_MASS       ?= 5
+XPP_DRAG       ?= 0.5
+XPP_BUFFER     ?= 12
+
+# Touch tuning (iptsd). NeutralValue = heatmap noise floor: lower catches
+# lighter/briefer "flick" contacts (fewer missed), higher rejects ghosts.
+# Device default is 10; we ship 6. IPTSD_CALIB selects the shipped contact-size
+# calibration slack: 0mm (strict) / 2mm (medium, default) / 10mm (loose).
+# Override: make install IPTSD_NEUTRAL=8 IPTSD_CALIB=10mm
+IPTSD_NEUTRAL ?= 6
+IPTSD_CALIB   ?= 2mm
+
 .PHONY: install uninstall install-user uninstall-user \
         install-conf uninstall-conf \
         install-system uninstall-system \
@@ -28,6 +48,9 @@ MAX_PERF_BAT ?= 40
         disable-auto-brightness \
         install-iptsd-fix uninstall-iptsd-fix \
         install-ipts-resume uninstall-ipts-resume \
+        install-xournalpp-conf uninstall-xournalpp-conf \
+        install-iptsd-calib uninstall-iptsd-calib \
+        install-iptsd-sensitivity uninstall-iptsd-sensitivity \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -59,13 +82,14 @@ uninstall:
 # ── System-only targets (called via sudo internally) ─────────────────
 install-system: install-conf install-hooks install-profile install-profile-sync install-hibernate-conf \
     install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix \
-    install-ipts-resume
+    install-ipts-resume install-iptsd-calib install-iptsd-sensitivity
 
 uninstall-system: uninstall-conf uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
-    uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume
+    uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume \
+    uninstall-iptsd-calib uninstall-iptsd-sensitivity
 
 # ── User daemons + services (no sudo) ────────────────────────────────
-install-user: check-deps install-powerdevil-conf disable-auto-brightness
+install-user: check-deps install-powerdevil-conf disable-auto-brightness install-xournalpp-conf
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -86,7 +110,7 @@ install-user: check-deps install-powerdevil-conf disable-auto-brightness
 	systemctl --user enable --now kde-power-suspend.service
 	systemctl --user enable --now kde-refresh-sync.service
 
-uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-conf
+uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-conf uninstall-xournalpp-conf
 	@echo "==> Stopping & disabling user services..."
 	-systemctl --user disable --now kde-lid-suspend.service   2>/dev/null
 	-systemctl --user disable --now kde-focus-suspend.service 2>/dev/null
@@ -339,6 +363,57 @@ uninstall-iptsd-fix:
 	udevadm control --reload
 	@echo ""
 	@echo "  IPTSD fix removed."
+	@echo ""
+
+# ── XournalPP pen stabilizer (no sudo, user config) ──────────────────
+# Smooths the Surface pen's fixed ~66Hz input (choppy curves + end-hook).
+# Skips safely if XournalPP is running (it rewrites settings.xml on exit)
+# or if settings.xml does not exist yet. Backs up to *.kde-suspend.bak.
+install-xournalpp-conf:
+	@chmod +x scripts/xpp-stabilizer.sh
+	@echo "==> Configuring XournalPP input stabilizer ($(XPP_STABILIZER))..."
+	@XPP_MASS=$(XPP_MASS) XPP_DRAG=$(XPP_DRAG) XPP_BUFFER=$(XPP_BUFFER) \
+	    scripts/xpp-stabilizer.sh $(XPP_STABILIZER)
+	@echo ""
+	@echo "  XournalPP stabilizer = $(XPP_STABILIZER) (compensates Surface pen 66Hz)."
+	@echo "  Switch preset: make install-xournalpp-conf XPP_STABILIZER=averaging"
+	@echo "  Revert:        make uninstall-xournalpp-conf"
+	@echo ""
+
+uninstall-xournalpp-conf:
+	@echo "==> Reverting XournalPP input stabilizer to pre-install backup..."
+	@scripts/xpp-stabilizer.sh restore || true
+	@echo ""
+
+# ── Touch contact calibration (requires sudo) ────────────────────────
+# Installs the shipped iptsd-calibrate output (contact Size/Aspect bounds) as
+# the active drop-in. Slack level via IPTSD_CALIB={0mm|2mm|10mm}.
+install-iptsd-calib:
+	@chmod +x scripts/iptsd-calib.sh
+	@echo "==> Installing iptsd touch calibration ($(IPTSD_CALIB))..."
+	scripts/iptsd-calib.sh $(IPTSD_CALIB)
+	@echo ""
+
+uninstall-iptsd-calib:
+	@echo "==> Removing iptsd touch calibration drop-in..."
+	rm -f /etc/iptsd.d/91-calibration-045E-0C7F.conf
+	-iptsd-systemd -- restart 2>/dev/null || true
+	@echo ""
+
+# ── Touch sensitivity (requires sudo) ────────────────────────────────
+# NeutralValue drop-in: lower catches lighter/briefer flick contacts.
+install-iptsd-sensitivity:
+	@chmod +x scripts/iptsd-sensitivity.sh
+	@echo "==> Setting iptsd touch NeutralValue = $(IPTSD_NEUTRAL)..."
+	scripts/iptsd-sensitivity.sh $(IPTSD_NEUTRAL)
+	@echo ""
+	@echo "  Touch sensitivity NeutralValue=$(IPTSD_NEUTRAL) (lower=more sensitive)."
+	@echo "  Retune: make install-iptsd-sensitivity IPTSD_NEUTRAL=8"
+	@echo ""
+
+uninstall-iptsd-sensitivity:
+	@echo "==> Removing iptsd touch sensitivity drop-in..."
+	@scripts/iptsd-sensitivity.sh off || true
 	@echo ""
 
 # ── Powerdevil display config (no sudo) ──────────────────────────────
