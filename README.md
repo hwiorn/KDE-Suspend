@@ -70,6 +70,62 @@ EPP · max_perf_pct는 그대로임. 이 데몬이 1초마다 감지해 동기�
 | low-power (AC) | balance_power | 75% |
 | low-power (배터리) | balance_power | 60% |
 
+### 5. 터치스크린 / 스타일러스 튜닝 (Surface Pro 10, iptsd)
+
+`make install`에 포함되어 자동 적용됨(사용자 데몬 + `sudo make install-system`).
+개별 재조정도 가능. Surface Pro 10 (THC/quickspi + iptsd) 기준으로 진단·측정한 값.
+
+#### `install-iptsd-fix` — 스타일러스/터치 이중 입력 제거 (sudo)
+
+`udev/51-iptsd-ignore-raw.rules`로 커널 raw `Touchscreen`·`Stylus` 장치를
+libinput에서 숨김. 숨기지 않으면 raw 장치와 iptsd 가상 장치가 **동시에** 좌표를
+보내 드래그/획이 튀고, 펜을 뗄 때 **갈고리 현상**이 생김. iptsd는 `/dev/hidraw0`을
+직접 읽으므로 영향 없음.
+
+#### `install-xournalpp-conf` — XournalPP 펜 스무딩 (sudo 불필요, 사용자 설정)
+
+펜은 THC 컨트롤러에서 **고정 ~66Hz**로 들어와(전력/CPU/커널/iptsd로 못 올림) 곡선이
+다각형처럼 끊기고 획 끝에 갈고리가 남음. XournalPP 입력 안정화기로 다운스트림 보완.
+`settings.xml`을 백업(`*.kde-suspend.bak`) 후 수정하며, XournalPP 실행 중이면 안전하게 스킵.
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `XPP_STABILIZER` | `inertia` | `inertia`(필기+곡선 최적, 지연 없음) / `averaging`(곡선 더 매끄럽지만 느림) / `off` |
+
+```bash
+make install-xournalpp-conf XPP_STABILIZER=averaging   # 프리셋 변경
+make uninstall-xournalpp-conf                          # 백업으로 복원
+```
+
+#### `install-iptsd-calib` — 터치 접촉 캘리브레이션 (sudo)
+
+동봉된 `iptsd-calibrate` 출력(접촉 Size/Aspect 범위)을 `/etc/iptsd.d/91-calibration-*.conf`로
+설치. slack이 클수록 작은 접촉을 수용(민감↑, 유령↑).
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `IPTSD_CALIB` | `2mm` | `0mm`(엄격, SizeMin 0.686) / `2mm`(중간, 0.500) / `10mm`(느슨, 0.100) |
+
+#### `install-iptsd-sensitivity` — 터치 검출 민감도 (sudo)
+
+`/etc/iptsd.d/92-kde-suspend-touch.conf` 드롭인으로 검출 바닥을 낮춰 가볍고 순간적인
+터치/flick을 잡음. 기본값은 실측(작은탭 20/20, 유령 0)으로 정한 값. `Deactivation`은
+`Activation − 2`로 자동 계산(히스테리시스 역전 방지).
+
+| 변수 | 기본값 | 설명 |
+|------|--------|------|
+| `IPTSD_NEUTRAL` | `5` | heatmap 노이즈 바닥 (기기 기본 10, 낮을수록 민감) |
+| `IPTSD_ACTIVATION` | `14` | 접촉 시작 임계 (기기 기본 20) |
+
+```bash
+# 유령 터치(안 눌렀는데 눌림)가 생기면 덜 민감하게
+make install-iptsd-sensitivity IPTSD_NEUTRAL=6 IPTSD_ACTIVATION=16
+make uninstall-iptsd-sensitivity                       # 드롭인 제거(기본값 복귀)
+
+# 현재 유효 임계값 확인
+sudo scripts/iptsd-sensitivity.sh show
+```
+
 ---
 
 ## 관리 명령어
@@ -171,6 +227,11 @@ kde-suspend/
 │   └── kde-power-suspend.service
 ├── systemd-system/       # 시스템 서비스 (sudo 설치)
 │   └── kde-suspend-profile-sync.service
+├── scripts/              # 헬퍼 스크립트
+│   ├── xpp-stabilizer.sh      # XournalPP 펜 스무딩 프리셋
+│   ├── iptsd-calib.sh         # 터치 접촉 캘리브레이션 선택
+│   └── iptsd-sensitivity.sh   # 터치 검출 민감도 드롭인
 └── udev/
-    └── 99-kde-suspend-profile.rules
+    ├── 99-kde-suspend-profile.rules
+    └── 51-iptsd-ignore-raw.rules   # raw 터치/스타일러스 이중 입력 차단
 ```
