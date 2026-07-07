@@ -53,6 +53,7 @@ IPTSD_CALIB       ?= 2mm
         install-xournalpp-conf uninstall-xournalpp-conf \
         install-iptsd-calib uninstall-iptsd-calib \
         install-iptsd-sensitivity uninstall-iptsd-sensitivity \
+        install-sp10-fixes uninstall-sp10-fixes \
         enable disable status check-deps resume-all
 
 # ── Full install / uninstall (run as normal user, not sudo) ──────────
@@ -84,11 +85,11 @@ uninstall:
 # ── System-only targets (called via sudo internally) ─────────────────
 install-system: install-conf install-hooks install-profile install-profile-sync install-hibernate-conf \
     install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix \
-    install-ipts-resume install-iptsd-calib install-iptsd-sensitivity
+    install-ipts-resume install-iptsd-calib install-iptsd-sensitivity install-sp10-fixes
 
 uninstall-system: uninstall-conf uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
     uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume \
-    uninstall-iptsd-calib uninstall-iptsd-sensitivity
+    uninstall-iptsd-calib uninstall-iptsd-sensitivity uninstall-sp10-fixes
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps install-powerdevil-conf disable-auto-brightness install-xournalpp-conf
@@ -179,6 +180,35 @@ uninstall-ipts-resume:
 	systemctl daemon-reload
 	@echo ""
 	@echo "  Touchscreen resume recovery removed."
+	@echo ""
+
+# ── Surface Pro 10 touchscreen-wake + button fixes (requires sudo) ────
+# Adapted from linux-surface PR #2159. THC0 (0000:00:10.0 digitizer) wake source
+# lets lid-open/touch wake from s2idle; complements kde-suspend-ipts-resume (the
+# udev rule re-fires on its PCI remove/rescan, keeping wakeup enabled). Plus a
+# boot-time soc_button_array reload for reliable power/volume buttons.
+install-sp10-fixes:
+	@echo "==> Installing Surface Pro 10 touchscreen-wake + button fixes..."
+	install -m 644 udev/99-kde-suspend-thc-wakeup.rules $(UDEV_DIR)/
+	udevadm control --reload-rules || true
+	@echo "==> Applying THC0 wakeup now (also re-applied by udev on remove/rescan)..."
+	-sh -c 'echo enabled > /sys/bus/pci/devices/0000:00:10.0/power/wakeup' 2>/dev/null || true
+	install -m 644 systemd-system/kde-suspend-buttons.service $(SYSTEMD_UNIT_DIR)/
+	systemctl daemon-reload
+	systemctl enable --now kde-suspend-buttons.service
+	@echo ""
+	@echo "  SP10 touchscreen-wake (THC0) + button reload installed."
+	@echo ""
+
+uninstall-sp10-fixes:
+	@echo "==> Removing Surface Pro 10 touchscreen-wake + button fixes..."
+	-systemctl disable --now kde-suspend-buttons.service 2>/dev/null || true
+	rm -f $(SYSTEMD_UNIT_DIR)/kde-suspend-buttons.service
+	rm -f $(UDEV_DIR)/99-kde-suspend-thc-wakeup.rules
+	udevadm control --reload-rules || true
+	systemctl daemon-reload
+	@echo ""
+	@echo "  SP10 touchscreen-wake + button fixes removed."
 	@echo ""
 
 # ── AC profile auto-switch (requires sudo) ───────────────────────────

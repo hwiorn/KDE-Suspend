@@ -1,0 +1,17 @@
+[Unit]
+# KDE Suspend - reload soc_button_array once at boot so the Surface Pro 10
+# power / volume buttons enumerate reliably. The module races an ACPI dependency
+# at boot and comes up with dead buttons on this hardware; a clean reload fixes it.
+# Adapted from linux-surface PR #2159 (boot-time oneshot, not a resume hook).
+Description=Reload soc_button_array to fix Surface Pro 10 power/volume buttons
+After=multi-user.target
+
+[Service]
+Type=oneshot
+# leading '-' on the removal: don't fail the unit if the module was not loaded yet
+ExecStart=-/usr/bin/modprobe -r soc_button_array
+ExecStartPost=/usr/bin/modprobe soc_button_array
+RemainAfterExit=true
+
+[Install]
+WantedBy=multi-user.target
