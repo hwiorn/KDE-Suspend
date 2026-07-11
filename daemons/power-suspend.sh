@@ -90,7 +90,7 @@ while true; do
     # external display. After IDLE_GRACE of continuous screen-off → STH.
     # Any user activity turns the screen back on, which resets the timer
     # (no RTC has been armed yet, so nothing to cancel). Once suspended,
-    # systemd handles the 30-min hibernate timer and its cancellation.
+    # systemd handles the 8h hibernate timer and its cancellation.
     if ! is_ac_online && is_dpms_off && ! is_lid_closed && ! has_external_display; then
         now=$(date +%s)
         if (( screen_off_since == 0 )); then
