@@ -46,6 +46,7 @@ IPTSD_CALIB       ?= 2mm
         install-freeze-sessions uninstall-freeze-sessions \
         verify-hibernate-resume install-hibernate-resume install-sleep-fixes \
         install-powerdevil-conf uninstall-powerdevil-conf \
+        install-plasmashell-respawn uninstall-plasmashell-respawn \
         install-kwin-brightness-conf uninstall-kwin-brightness-conf \
         disable-auto-brightness \
         install-iptsd-fix uninstall-iptsd-fix \
@@ -92,7 +93,7 @@ uninstall-system: uninstall-conf uninstall-hooks uninstall-profile uninstall-pro
     uninstall-iptsd-calib uninstall-iptsd-sensitivity uninstall-sp10-fixes
 
 # ── User daemons + services (no sudo) ────────────────────────────────
-install-user: check-deps install-powerdevil-conf disable-auto-brightness install-xournalpp-conf
+install-user: check-deps install-powerdevil-conf install-plasmashell-respawn disable-auto-brightness install-xournalpp-conf
 	@echo "==> Installing scripts..."
 	mkdir -p $(LIB_DIR)
 	install -m 755 daemons/common.sh          $(LIB_DIR)/
@@ -113,7 +114,7 @@ install-user: check-deps install-powerdevil-conf disable-auto-brightness install
 	systemctl --user enable --now kde-power-suspend.service
 	systemctl --user enable --now kde-refresh-sync.service
 
-uninstall-user: resume-all uninstall-powerdevil-conf uninstall-kwin-brightness-conf uninstall-xournalpp-conf
+uninstall-user: resume-all uninstall-powerdevil-conf uninstall-plasmashell-respawn uninstall-kwin-brightness-conf uninstall-xournalpp-conf
 	@echo "==> Stopping & disabling user services..."
 	-systemctl --user disable --now kde-lid-suspend.service   2>/dev/null
 	-systemctl --user disable --now kde-focus-suspend.service 2>/dev/null
@@ -491,6 +492,34 @@ uninstall-powerdevil-conf:
 	systemctl --user restart plasma-powerdevil
 	@echo ""
 	@echo "  Powerdevil: display settings restored to defaults."
+	@echo ""
+
+# ── plasmashell respawn drop-in (no sudo) ────────────────────────────
+# KWin has been seen to abort in its QDBusConnection thread ~30s after a s2idle
+# resume; kwin_wayland_wrapper respawns it, so windows survive — but plasmashell
+# exits *cleanly* (status 0) when its Wayland/D-Bus connection drops, and
+# upstream's Restart=on-failure does not cover a clean exit. The panel and
+# desktop then stay gone and the session looks half-restored after resume.
+PLASMASHELL_DROPIN_DIR := $(SYSTEMD_DIR)/plasma-plasmashell.service.d
+
+install-plasmashell-respawn:
+	@echo "==> Installing plasmashell respawn drop-in..."
+	mkdir -p $(PLASMASHELL_DROPIN_DIR)
+	install -m 644 systemd/plasma-plasmashell-respawn.conf \
+	    $(PLASMASHELL_DROPIN_DIR)/kde-suspend-respawn.conf
+	systemctl --user daemon-reload
+	@echo ""
+	@echo "  plasmashell now restarts on any exit (Restart=always, max 5/60s)."
+	@echo "  Panel/desktop come back by themselves if KWin crashes on resume."
+	@echo ""
+
+uninstall-plasmashell-respawn:
+	@echo "==> Removing plasmashell respawn drop-in..."
+	rm -f $(PLASMASHELL_DROPIN_DIR)/kde-suspend-respawn.conf
+	-rmdir $(PLASMASHELL_DROPIN_DIR) 2>/dev/null || true
+	systemctl --user daemon-reload
+	@echo ""
+	@echo "  plasmashell restart policy back to upstream (Restart=on-failure)."
 	@echo ""
 
 # ── KWin automatic brightness curve (needs sudo for iio-sensor-proxy) ─

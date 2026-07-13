@@ -38,6 +38,19 @@ sudo make uninstall-profile-sync
 | `kde-lid-suspend` | LID 닫힘 또는 파워키/유휴 화면 끄기(DPMS) → 고성능 CPU 작업 정지 (GUI 앱 + cargo build, node, make, python 등 모든 백그라운드). AC/배터리 모두 동작. LID 열림 또는 화면 켜짐 시 복원. |
 | `kde-focus-suspend` | 포커스 잃은 앱 → grace period 후 SIGSTOP, 포커스 복귀 → 즉시 SIGCONT |
 | `kde-power-suspend` | AC 언플러그 + LID 닫힘 → `systemctl suspend` 자동 호출 |
+| `kde-refresh-sync` | AC → 120Hz, 배터리 → 60Hz 로 내장 패널 리프레시레이트 전환. resume 후에도 재적용(아래 참고) |
+
+`make install`은 `plasma-plasmashell.service` 드롭인(`install-plasmashell-respawn`)도 함께 깔아
+`Restart=always`로 바꾼다. KWin이 resume 직후 QDBusConnection 스레드에서 abort 하는 사례가 있는데
+(`kwin_wayland_wrapper`가 KWin은 되살리지만) plasmashell은 Wayland/D-Bus 연결이 끊기면
+**exit 0(정상 종료)** 으로 죽기 때문에, 업스트림의 `Restart=on-failure`로는 되살아나지 않는다.
+그 결과 창은 살아있는데 패널·데스크톱만 사라진 "반쯤 복구된" 세션이 된다.
+
+`kde-refresh-sync`는 KWin이 D-Bus ping에 응답할 때만 `kscreen-doctor`를 호출한다. suspend/resume
+구간에서 그냥 호출하면 Qt가 Wayland 디스플레이를 못 열고 xcb 플러그인으로 폴백 → 거기서도 실패 →
+`qFatal()`로 abort하며 매번 코어덤프를 남긴다(`RLIMIT_CORE`로는 못 막는다 — core_pattern이
+systemd-coredump로 파이프되면 커널이 한도를 무시함). 또한 resume(=긴 시간 점프)을 감지해 AC 상태가
+그대로여도 리프레시레이트를 다시 적용한다.
 
 ### 2. `sudo make install-hooks` — 시스템 sleep hook
 
