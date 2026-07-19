@@ -51,6 +51,7 @@ IPTSD_CALIB       ?= 2mm
         disable-auto-brightness \
         install-iptsd-fix uninstall-iptsd-fix \
         install-ipts-resume uninstall-ipts-resume \
+        install-iptsd-resilient uninstall-iptsd-resilient \
         install-xournalpp-conf uninstall-xournalpp-conf \
         install-iptsd-calib uninstall-iptsd-calib \
         install-iptsd-sensitivity uninstall-iptsd-sensitivity \
@@ -86,11 +87,11 @@ uninstall:
 # ── System-only targets (called via sudo internally) ─────────────────
 install-system: install-conf install-hooks install-profile install-profile-sync install-hibernate-conf \
     install-logind-conf install-freeze-sessions install-hibernate-resume install-iptsd-fix \
-    install-ipts-resume install-iptsd-calib install-iptsd-sensitivity install-sp10-fixes
+    install-ipts-resume install-iptsd-resilient install-iptsd-calib install-iptsd-sensitivity install-sp10-fixes
 
 uninstall-system: uninstall-conf uninstall-hooks uninstall-profile uninstall-profile-sync uninstall-hibernate-conf \
     uninstall-logind-conf uninstall-freeze-sessions uninstall-iptsd-fix uninstall-ipts-resume \
-    uninstall-iptsd-calib uninstall-iptsd-sensitivity uninstall-sp10-fixes
+    uninstall-iptsd-resilient uninstall-iptsd-calib uninstall-iptsd-sensitivity uninstall-sp10-fixes
 
 # ── User daemons + services (no sudo) ────────────────────────────────
 install-user: check-deps install-powerdevil-conf install-plasmashell-respawn disable-auto-brightness install-xournalpp-conf
@@ -181,6 +182,33 @@ uninstall-ipts-resume:
 	systemctl daemon-reload
 	@echo ""
 	@echo "  Touchscreen resume recovery removed."
+	@echo ""
+
+# ── iptsd daemon-reload resilience (requires sudo) ───────────────────
+# Upstream iptsd@.service uses BindsTo=%i.device + StopWhenUnneeded=yes, which
+# makes systemd STOP iptsd whenever the hidraw device unit goes inactive. On the
+# built-in Surface THC that happens spuriously on `systemctl daemon-reload`
+# (fired by every pacman upgrade) while the THC is runtime-suspended: the device
+# drops its udev `systemd` CURRENT_TAG, the device unit goes inactive, iptsd is
+# torn down, and nothing restarts it -> touch dies until a module reload. This
+# drop-in detaches iptsd from the (fragile) device unit so it survives.
+install-iptsd-resilient:
+	@echo "==> Installing iptsd daemon-reload resilience drop-in..."
+	install -d $(SYSTEMD_UNIT_DIR)/iptsd@.service.d
+	install -m 644 systemd-system/iptsd-resilient.conf $(SYSTEMD_UNIT_DIR)/iptsd@.service.d/10-kde-suspend-resilient.conf
+	systemctl daemon-reload
+	@echo ""
+	@echo "  iptsd now survives daemon-reload (pacman upgrades etc.);"
+	@echo "  touch no longer dies on package upgrades or unrelated systemctl reloads."
+	@echo ""
+
+uninstall-iptsd-resilient:
+	@echo "==> Removing iptsd daemon-reload resilience drop-in..."
+	rm -f $(SYSTEMD_UNIT_DIR)/iptsd@.service.d/10-kde-suspend-resilient.conf
+	-rmdir $(SYSTEMD_UNIT_DIR)/iptsd@.service.d 2>/dev/null || true
+	systemctl daemon-reload
+	@echo ""
+	@echo "  iptsd resilience drop-in removed."
 	@echo ""
 
 # ── Surface Pro 10 button fixes (requires sudo) ──────────────────────

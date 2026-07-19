@@ -95,6 +95,28 @@ libinput에서 숨김. 숨기지 않으면 raw 장치와 iptsd 가상 장치가 
 보내 드래그/획이 튀고, 펜을 뗄 때 **갈고리 현상**이 생김. iptsd는 `/dev/hidraw0`을
 직접 읽으므로 영향 없음.
 
+#### `install-iptsd-resilient` — daemon-reload 내성 (sudo)
+
+`/etc/systemd/system/iptsd@.service.d/10-kde-suspend-resilient.conf` 드롭인으로
+업스트림 `iptsd@.service`의 `BindsTo=%i.device` + `StopWhenUnneeded=yes`를 해제한다.
+
+**증상:** 하이버네이트/서스펜드에서 깨어나 터치가 잠깐 되다가 몇 분 뒤 다시 죽고,
+모듈 리로드/재부팅 전까지 안 돌아옴. **웨지가 아님**(SET_REPORT 에러 없음, 하드웨어 정상).
+
+**원인:** 내장 THC는 유휴 시 `runtime_status=suspended`로 autosuspend된다. 이 상태에서
+`systemctl daemon-reload`(pacman 업그레이드가 `systemd-daemon-reload` 훅으로 **매번**
+호출)가 일어나면 hidraw 장치가 udev `systemd` CURRENT_TAG를 잃고(`TAGS`엔 있으나
+`CURRENT_TAGS`에서 빠짐) → `dev-hidrawN.device` 유닛이 inactive → `BindsTo`가 iptsd를
+즉시 정지. `50-iptsd.rules`는 `ACTION=="add"`에서만 태그를 붙이는데 재-add 이벤트가 없어
+영영 복구 안 됨. 하이버네이트 웨지(`kde-suspend-ipts-recover`)와는 별개이며, resume이
+아니라 아무 패키지 업그레이드에서도 재발한다.
+
+내장 THC는 물리적으로 분리되지 않으므로 device 유닛에 iptsd 수명을 묶을 이유가 없다.
+분리하면 daemon-reload를 넘어 iptsd가 살아남고, 실제 모듈 리로드 시엔 hidraw가 사라지며
+iptsd가 종료 → 새 "add" 이벤트의 `SYSTEMD_WANTS`로 재시작된다.
+
+즉시 복구(이미 죽어 있을 때, root): `sudo udevadm trigger --action=add /sys/class/hidraw/hidraw0`
+
 #### `install-xournalpp-conf` — XournalPP 펜 스무딩 (sudo 불필요, 사용자 설정)
 
 펜은 THC 컨트롤러에서 **고정 ~66Hz**로 들어와(전력/CPU/커널/iptsd로 못 올림) 곡선이
