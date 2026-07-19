@@ -97,8 +97,8 @@ libinput에서 숨김. 숨기지 않으면 raw 장치와 iptsd 가상 장치가 
 
 #### `install-iptsd-resilient` — daemon-reload 내성 (sudo)
 
-`/etc/systemd/system/iptsd@.service.d/10-kde-suspend-resilient.conf` 드롭인으로
-업스트림 `iptsd@.service`의 `BindsTo=%i.device` + `StopWhenUnneeded=yes`를 해제한다.
+`/etc/systemd/system/iptsd@.service` **전체 유닛 오버라이드**로 업스트림
+`iptsd@.service`에서 `BindsTo=%i.device`를 빼고 `StopWhenUnneeded=no`로 둔다.
 
 **증상:** 하이버네이트/서스펜드에서 깨어나 터치가 잠깐 되다가 몇 분 뒤 다시 죽고,
 모듈 리로드/재부팅 전까지 안 돌아옴. **웨지가 아님**(SET_REPORT 에러 없음, 하드웨어 정상).
@@ -111,9 +111,19 @@ libinput에서 숨김. 숨기지 않으면 raw 장치와 iptsd 가상 장치가 
 영영 복구 안 됨. 하이버네이트 웨지(`kde-suspend-ipts-recover`)와는 별개이며, resume이
 아니라 아무 패키지 업그레이드에서도 재발한다.
 
-내장 THC는 물리적으로 분리되지 않으므로 device 유닛에 iptsd 수명을 묶을 이유가 없다.
-분리하면 daemon-reload를 넘어 iptsd가 살아남고, 실제 모듈 리로드 시엔 hidraw가 사라지며
-iptsd가 종료 → 새 "add" 이벤트의 `SYSTEMD_WANTS`로 재시작된다.
+**왜 드롭인이 아니라 전체 오버라이드인가:** systemd는 `BindsTo=` 같은 의존성 지시자를
+드롭인의 빈 값(`BindsTo=`)으로 **리셋할 수 없다**(빈 문자열 리셋은 `Documentation=` 등
+일부 리스트 설정에만 정의됨). 실제로 드롭인으로는 `StopWhenUnneeded=no`만 먹고
+`systemctl show -p BindsTo`엔 `dev-hidrawN.device`가 그대로 남았다. BindsTo를 없애는
+유일한 방법이 전체 유닛 교체다. 내장 THC는 물리적으로 분리되지 않으므로 device 유닛에
+iptsd 수명을 묶을 이유가 없다. 분리하면 daemon-reload를 넘어 iptsd가 살아남고, 실제 모듈
+리로드 시엔 hidraw가 사라지며 iptsd가 종료 → 새 "add" 이벤트의 `SYSTEMD_WANTS`로 재시작된다.
+
+> 업스트림 iptsd 패키지가 `ExecStart`/`Type`을 바꾸면 `systemd-system/iptsd@.service`를
+> `/usr/lib/systemd/system/iptsd@.service`와 diff해 재동기화할 것.
+
+확인: `systemctl show iptsd@dev-hidraw0.service -p BindsTo -p StopWhenUnneeded`
+→ `BindsTo=`(빈 값), `StopWhenUnneeded=no` 이어야 함.
 
 즉시 복구(이미 죽어 있을 때, root): `sudo udevadm trigger --action=add /sys/class/hidraw/hidraw0`
 

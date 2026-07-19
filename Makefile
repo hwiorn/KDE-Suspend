@@ -190,25 +190,36 @@ uninstall-ipts-resume:
 # built-in Surface THC that happens spuriously on `systemctl daemon-reload`
 # (fired by every pacman upgrade) while the THC is runtime-suspended: the device
 # drops its udev `systemd` CURRENT_TAG, the device unit goes inactive, iptsd is
-# torn down, and nothing restarts it -> touch dies until a module reload. This
-# drop-in detaches iptsd from the (fragile) device unit so it survives.
+# torn down, and nothing restarts it -> touch dies until a module reload.
+#
+# BindsTo= cannot be reset by a drop-in (systemd only supports empty-string reset
+# for a few list settings, not dependency directives), so we install a FULL unit
+# override that keeps everything from upstream except BindsTo, plus
+# StopWhenUnneeded=no. Restarting the running instance would kill live touch, so
+# the running iptsd is left alone; the override takes effect on its next start.
 install-iptsd-resilient:
-	@echo "==> Installing iptsd daemon-reload resilience drop-in..."
-	install -d $(SYSTEMD_UNIT_DIR)/iptsd@.service.d
-	install -m 644 systemd-system/iptsd-resilient.conf $(SYSTEMD_UNIT_DIR)/iptsd@.service.d/10-kde-suspend-resilient.conf
+	@echo "==> Installing iptsd daemon-reload resilience (full unit override)..."
+	@# Drop any earlier (ineffective) drop-in from a previous version.
+	rm -f $(SYSTEMD_UNIT_DIR)/iptsd@.service.d/10-kde-suspend-resilient.conf
+	-rmdir $(SYSTEMD_UNIT_DIR)/iptsd@.service.d 2>/dev/null || true
+	install -m 644 systemd-system/iptsd@.service $(SYSTEMD_UNIT_DIR)/iptsd@.service
 	systemctl daemon-reload
 	@echo ""
-	@echo "  iptsd now survives daemon-reload (pacman upgrades etc.);"
-	@echo "  touch no longer dies on package upgrades or unrelated systemctl reloads."
+	@echo "  iptsd override installed (BindsTo dropped). Verify with:"
+	@echo "    systemctl show iptsd@dev-hidraw0.service -p BindsTo -p StopWhenUnneeded"
+	@echo "  Expect: BindsTo=  (empty)  and  StopWhenUnneeded=no"
+	@echo "  Takes effect on iptsd's next start; touch no longer dies on daemon-reload."
 	@echo ""
 
 uninstall-iptsd-resilient:
-	@echo "==> Removing iptsd daemon-reload resilience drop-in..."
+	@echo "==> Removing iptsd daemon-reload resilience override..."
+	rm -f $(SYSTEMD_UNIT_DIR)/iptsd@.service
+	@# Also clean up the legacy drop-in if present.
 	rm -f $(SYSTEMD_UNIT_DIR)/iptsd@.service.d/10-kde-suspend-resilient.conf
 	-rmdir $(SYSTEMD_UNIT_DIR)/iptsd@.service.d 2>/dev/null || true
 	systemctl daemon-reload
 	@echo ""
-	@echo "  iptsd resilience drop-in removed."
+	@echo "  iptsd override removed (reverts to upstream BindsTo behavior)."
 	@echo ""
 
 # ── Surface Pro 10 button fixes (requires sudo) ──────────────────────

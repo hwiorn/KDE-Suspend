@@ -1,0 +1,44 @@
+# kde-suspend full override of iptsd@.service
+#   -> installed to /etc/systemd/system/iptsd@.service
+#
+# WHY A FULL OVERRIDE (not a drop-in)
+# -----------------------------------
+# Upstream /usr/lib/systemd/system/iptsd@.service pins the daemon's lifetime to
+# its hidraw device unit:
+#     BindsTo=%i.device
+#     StopWhenUnneeded=yes
+#
+# On the Surface Pro's built-in Intel THC (QuickSPI) touchscreen this breaks
+# touch. The THC autosuspends when idle (power/runtime_status=suspended), and a
+# `systemctl daemon-reload` — fired by *every* pacman upgrade via the
+# systemd-daemon-reload hook, and by many `systemctl` operations — makes the
+# hidraw device drop its udev `systemd` CURRENT_TAG (observably: TAGS still lists
+# `systemd` but CURRENT_TAGS does not). systemd then sees dev-hidrawN.device go
+# inactive and BindsTo immediately STOPS iptsd. No fresh udev "add" event ever
+# re-applies the tag (50-iptsd.rules only tags on ACTION=="add"), so touch dies
+# and never comes back on its own — even though the hardware is healthy (no
+# SET_REPORT wedge). Distinct from the post-hibernate THC wedge that
+# kde-suspend-ipts-recover handles; this recurs on any package upgrade.
+#
+# A drop-in CANNOT fix this: systemd does not support resetting BindsTo= via an
+# empty assignment (empty-string reset is only defined for a few list settings
+# such as Documentation=, not for dependency directives). Confirmed live: a
+# drop-in `BindsTo=` left `systemctl show -p BindsTo` = dev-hidrawN.device. The
+# only way to drop BindsTo is to replace the whole unit.
+#
+# The built-in THC never physically unplugs, so binding iptsd to the (fragile)
+# device unit buys nothing. This override keeps everything from upstream EXCEPT
+# BindsTo, and sets StopWhenUnneeded=no. iptsd now survives daemon-reload; a
+# genuine module reload still destroys the old hidraw (iptsd exits on the read
+# error) and the fresh "add" restarts it via the udev SYSTEMD_WANTS path.
+#
+# Based on iptsd@.service as shipped by the `iptsd` package. If upstream changes
+# ExecStart/Type, re-sync this file (diff against /usr/lib/systemd/system/iptsd@.service).
+[Unit]
+Description=Intel Precise Touch & Stylus Daemon
+Documentation=https://github.com/linux-surface/iptsd
+StopWhenUnneeded=no
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/iptsd /%I
