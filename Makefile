@@ -51,6 +51,7 @@ IPTSD_CALIB       ?= 2mm
         disable-auto-brightness \
         install-iptsd-fix uninstall-iptsd-fix \
         install-ipts-resume uninstall-ipts-resume \
+        ipts-settle ipts-stats ipts-test \
         install-iptsd-resilient uninstall-iptsd-resilient \
         install-xournalpp-conf uninstall-xournalpp-conf \
         install-iptsd-calib uninstall-iptsd-calib \
@@ -172,6 +173,32 @@ install-ipts-resume:
 	@echo "  hook the instant we resume (no ~10s wait for broken auto-resume)."
 	@echo "  Conflicting ipts-reload.sh / *.service mechanisms removed."
 	@echo ""
+	@echo "  Tuning:  make ipts-settle SECS=4   (delay before the first reload)"
+	@echo "  Measure: make ipts-stats           (try-1 success rate per delay)"
+	@echo ""
+
+# ── Touchscreen recovery tuning / measurement ────────────────────────
+# The recovery reloads intel_quickspi ~1.3s after resume. Historically only
+# ~47% of resumes recovered on that first reload; the rest needed a second or
+# third, each costing ~15s of dead touch. Suspected cause: the reload lands
+# before the THC's power/ACPI state has settled. `ipts-settle` sets the delay
+# so that can be tested; `ipts-stats` reports the outcome per delay value.
+SECS ?= 4
+ipts-settle:
+	@echo "==> Setting pre-reload settle delay to $(SECS)s..."
+	@printf '# kde-suspend touchscreen recovery tuning.\n# Sourced by %s/ipts-resume.sh.\n# Seconds to wait after resume before the first intel_quickspi reload.\n# 0 = reload immediately (historical behaviour).\nKDE_SUSPEND_IPTS_S_PRE=%s\n' \
+		"$(SYS_LIB_DIR)" "$(SECS)" > /etc/kde-suspend-ipts.conf
+	@echo ""
+	@echo "  /etc/kde-suspend-ipts.conf: KDE_SUSPEND_IPTS_S_PRE=$(SECS)"
+	@echo "  Takes effect on the next resume. Collect several suspend/resume"
+	@echo "  cycles, then compare with: make ipts-stats"
+	@echo ""
+
+ipts-stats:
+	@scripts/ipts-recovery-stats.sh "$(if $(SINCE),$(SINCE),-30 days)"
+
+ipts-test:
+	@scripts/test-ipts-wedge-detect.sh
 
 uninstall-ipts-resume:
 	@echo "==> Removing touchscreen resume recovery..."

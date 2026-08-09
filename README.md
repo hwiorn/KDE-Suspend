@@ -95,6 +95,52 @@ libinput에서 숨김. 숨기지 않으면 raw 장치와 iptsd 가상 장치가 
 보내 드래그/획이 튀고, 펜을 뗄 때 **갈고리 현상**이 생김. iptsd는 `/dev/hidraw0`을
 직접 읽으므로 영향 없음.
 
+#### `install-ipts-resume` — resume 후 THC 웨지 복구 (sudo)
+
+resume 직후 THC는 PCI 함수는 살아 있으나 디지타이저와 통신이 끊긴 **웨지** 상태로
+돌아온다. `intel_quickspi` **모듈 전체 리로드**만이 이를 푼다(PCI reset/rescan은
+재열거만 하고 데이터는 안 흐름). system-sleep `post` hook에서 즉시 실행.
+
+**성공 판정이 이 스크립트의 핵심 난점.** 사용자가 실제로 화면을 만지기 전에는
+"터치가 된다"는 양성 신호가 없다 — iptsd는 hidraw를 **여는 순간** 가상 장치를
+만들고, 웨지된 THC는 에러 대신 0바이트를 흘린다. 웨지는 6~9초 뒤 iptsd의 IPTS
+ioctl이 타임아웃하며 비로소 드러난다. 그래서 "떴는가"가 아니라 **"그 타임아웃
+창을 넘겨 살아남는가"** 를 본다:
+
+| 관측 | 판정 |
+|---|---|
+| 커널 로그에 THC report-transfer 에러 | 웨지 → 즉시 재시도 |
+| iptsd 유닛이 `failed` 진입 | 웨지 → 즉시 재시도 |
+| `S_HEALTH_WATCH`(기본 10초) 동안 둘 다 없음 | 복구 확정 |
+
+좋은 경로에서는 비용이 0이다(감시 중에도 터치는 이미 살아 있고, 늦어지는 건
+스크립트의 *판정*뿐). 나쁜 경로는 ~14초가 아니라 ~7초 만에 감지되며, 그 차이가
+다음 리로드 전까지의 실제 먹통 시간을 줄인다.
+
+> 웨지 감지 패턴은 `SET_REPORT` 하나가 아니라 `GET_REPORT` 실패 / Set·Get Report
+> response timeout / DMA 타임아웃을 모두 포함한다. 어느 것이 나올지는 resume마다
+> 다르고, 하나만 보면 검사가 조용히 no-op이 된다. 반대로 `Wrong input report
+> length`, `Runtime PM usage count underflow`, `Can't find wake GPIO resource`는
+> **정상 복구 때도** 찍히므로 절대 매칭하면 안 된다(매칭하면 멀쩡한 터치를
+> 뜯어내고 무한 재시도). 양쪽 집합은 `make ipts-test`로 고정.
+
+hidraw 노드는 sysfs(`$DEV/*/hidraw/`)에서 직접 구한다. `iptsd-systemd` /
+`iptsd-find-hidraw`는 모든 hidraw에 GET_REPORT ioctl을 던지므로 웨지 장치에서
+**시도당 ~6초를 블록**한다 — 예전 스크립트 비용의 대부분이 sleep이 아니라 이
+프로브였다.
+
+```bash
+make ipts-test                  # 웨지 감지 패턴 회귀 테스트
+make ipts-stats                 # 복구 성공률 통계 (SINCE="-7 days" 지정 가능)
+make ipts-settle SECS=4         # 첫 리로드 전 대기(초). 0 = 즉시(기본)
+```
+
+**미해결 가설.** 리로드가 resume 후 ~1.3초에 떨어지는데 1차 시도 성공률이 47%뿐이다
+(나머지는 2~3차까지 가며 15~30초 먹통). THC 전원/ACPI가 안정화되기 전에 펌웨어
+핸드셰이크가 깨지는 것으로 의심되나 미검증. `make ipts-settle SECS=4`로 지연을 준 뒤
+resume을 여러 번 모아 `make ipts-stats`로 비교하면 판별된다(통계는 지연값별로 분리
+집계됨).
+
 #### `install-iptsd-resilient` — daemon-reload 내성 (sudo)
 
 `/etc/systemd/system/iptsd@.service` **전체 유닛 오버라이드**로 업스트림
@@ -275,7 +321,9 @@ kde-suspend/
 ├── scripts/              # 헬퍼 스크립트
 │   ├── xpp-stabilizer.sh      # XournalPP 펜 스무딩 프리셋
 │   ├── iptsd-calib.sh         # 터치 접촉 캘리브레이션 선택
-│   └── iptsd-sensitivity.sh   # 터치 검출 민감도 드롭인
+│   ├── iptsd-sensitivity.sh   # 터치 검출 민감도 드롭인
+│   ├── ipts-recovery-stats.sh # resume 복구 성공률 통계 (지연값별)
+│   └── test-ipts-wedge-detect.sh  # 웨지 감지 패턴 회귀 테스트
 └── udev/
     ├── 99-kde-suspend-profile.rules
     └── 51-iptsd-ignore-raw.rules   # raw 터치/스타일러스 이중 입력 차단
