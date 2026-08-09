@@ -206,9 +206,11 @@ uninstall-ipts-resume:
 	rm -f $(SYSTEMD_UNIT_DIR)/kde-suspend-ipts-resume.service
 	rm -f $(SLEEP_HOOK_DIR)/kde-suspend-ipts-resume.sh
 	rm -f $(SYS_LIB_DIR)/ipts-resume.sh
+	rm -f /etc/kde-suspend-ipts.conf
 	systemctl daemon-reload
 	@echo ""
 	@echo "  Touchscreen resume recovery removed."
+	@echo "  (incl. /etc/kde-suspend-ipts.conf — any 'make ipts-settle' tuning)"
 	@echo ""
 
 # ── iptsd daemon-reload resilience (requires sudo) ───────────────────
