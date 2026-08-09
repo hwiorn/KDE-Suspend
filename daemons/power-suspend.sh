@@ -7,12 +7,42 @@
 # systemd suspend-then-hibernate owns the RTC timer: it arms the hibernate
 # alarm on suspend and auto-cancels it if the user wakes early. We never
 # touch the RTC directly.
+#
+# LOW-BATTERY SAFETY GATE: suspend-then-hibernate holds the machine in s2idle
+# for HibernateDelaySec (8h) before hibernating, and on this hardware systemd's
+# battery-discharge estimator is broken (the battery exports energy_* only, no
+# charge_now, so capacity rebounds while at rest → the pre/post-suspend delta
+# underflows → "Failed to update battery discharge rate ... Numerical result
+# out of range", and the stored rate is stuck at a bogus 1%/h). So STH is NOT
+# battery-aware: it will sit in s2idle for the full 8h even from a near-empty
+# battery and drain flat before the alarm fires. That is exactly what killed
+# the machine on 2026-07-28 (entered s2idle at low battery, never woke, drained
+# to 0 over 12 days). When the battery is at/below LOW_BATT_HIBERNATE we skip
+# the s2idle window entirely and hibernate immediately.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/common.sh"
 
 AC_GRACE="${KDE_SUSPEND_AC_GRACE:-10}"      # seconds to wait after AC unplug
 IDLE_GRACE="${KDE_SUSPEND_IDLE_GRACE:-300}"  # seconds screen must stay DPMS-off (on battery) before idle-suspend (5 min)
+LOW_BATT_HIBERNATE="${KDE_SUSPEND_LOW_BATT:-40}"  # battery % at/below which we hibernate directly instead of the 8h s2idle window
+
+# Enter the correct sleep state for the current battery level. Above the low
+# threshold: suspend-then-hibernate (fast resume for short absences, systemd's
+# 8h RTC timer then hibernates). At/below it: hibernate immediately, skipping
+# the s2idle window that would otherwise drain a low battery to death before
+# the hibernate alarm fires (see LOW-BATTERY SAFETY GATE note above).
+sleep_now() {
+    local trigger="$1" cap
+    cap=$(battery_capacity)
+    if [[ -n "$cap" ]] && (( cap <= LOW_BATT_HIBERNATE )); then
+        log "Hibernate ($trigger: battery ${cap}% <= ${LOW_BATT_HIBERNATE}% — skipping s2idle)"
+        systemctl hibernate
+    else
+        log "Suspend-then-hibernate ($trigger: battery ${cap:-?}%)"
+        systemctl suspend-then-hibernate
+    fi
+}
 
 find_ac_online_file() {
     for ps in /sys/class/power_supply/*/; do
@@ -37,8 +67,7 @@ is_lid_closed() {
 maybe_suspend() {
     local trigger="$1"
     if ! is_ac_online && is_lid_closed; then
-        log "Suspend-then-hibernate ($trigger: AC offline + LID closed)"
-        systemctl suspend-then-hibernate
+        sleep_now "$trigger: AC offline + LID closed"
     fi
 }
 
@@ -96,8 +125,7 @@ while true; do
         if (( screen_off_since == 0 )); then
             screen_off_since=$now
         elif (( now - screen_off_since >= IDLE_GRACE )); then
-            log "Suspend-then-hibernate (idle: battery + screen off >= ${IDLE_GRACE}s)"
-            systemctl suspend-then-hibernate
+            sleep_now "idle: battery + screen off >= ${IDLE_GRACE}s"
             screen_off_since=0   # reset after resume
         fi
     else

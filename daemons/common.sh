@@ -230,6 +230,20 @@ is_on_battery() {
     [[ -n "$f" && "$(cat "$f" 2>/dev/null)" != "1" ]]
 }
 
+# Current battery charge as an integer percent (0-100), echoed to stdout.
+# Returns non-zero (and echoes nothing) if no battery capacity is readable.
+battery_capacity() {
+    local ps cap
+    for ps in /sys/class/power_supply/*/; do
+        [[ "$(cat "${ps}type" 2>/dev/null)" == "Battery" ]] || continue
+        cap=$(cat "${ps}capacity" 2>/dev/null) || continue
+        [[ "$cap" =~ ^[0-9]+$ ]] || continue
+        echo "$cap"
+        return 0
+    done
+    return 1
+}
+
 # DPMS screen state: true if the main built-in panel (eDP/LVDS/DSI) is Off.
 # Covers both common sysfs layouts:
 #   /sys/class/drm/card1-eDP-1/dpms   (flattened, this system)
