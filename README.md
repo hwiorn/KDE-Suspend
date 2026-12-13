@@ -3,9 +3,15 @@
 KDE Plasma (Surface/Wayland) 환경에서 LID 닫힘 / 파워키 화면 끄기 시 고부하 백그라운드 작업(Cargo, Node, 빌드 등) 자동 정지 + GUI 앱 suspend,
 전원 연동, 절전 프로파일 자동 전환을 담당하는 데몬 모음. (AC/배터리 모두 지원)
 
+- 확인 환경: Surface Pro 10, Manjaro(Arch) Linux, KDE Plasma 6 Wayland, linux-surface 커널
+- 시스템 단계(`sudo make ...`)는 systemd sleep hook·udev·logind 설정을 설치하므로, 다른 기기에서는 각 단계 설명을 먼저 읽어 보세요.
+
 ## 빠른 설치 (권장 전체 설치)
 
 ```bash
+git clone https://github.com/hwiorn/KDE-Suspend.git kde-suspend
+cd kde-suspend
+
 # 1. 사용자 데몬 (sudo 불필요)
 make install
 
